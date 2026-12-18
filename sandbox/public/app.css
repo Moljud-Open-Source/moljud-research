@@ -1,9 +1,7 @@
-/* The look follows moljud.com.br: black, white and orange, rounded cards, pill buttons, mono labels.
-   Orange is the color of action: text on top of it is always black. */
-
-/* Plus Jakarta Sans (text) and JetBrains Mono (labels), both under the SIL Open Font License, served from here. */
-@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("/fonts/plus-jakarta-sans-latin.woff2") format("woff2"); }
-@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2"); }
+/* The layout of every page: rounded cards, pill buttons, mono labels, a dark top bar.
+   The brand (the accent color and the fonts) comes from /label/theme.css, loaded
+   after this file: the values below are only neutral defaults. The accent is the
+   color of action: text on top of it is --accent-ink. */
 
 :root {
   color-scheme: light dark;
@@ -17,18 +15,22 @@
   --muted: #63636c;
   --line: rgb(10 10 11 / 0.1);
   --line-strong: rgb(10 10 11 / 0.22);
-  --accent: #ff7348;
-  --accent-hover: #ff8c66;
-  --accent-text: #c2410c;
-  --accent-ink: #0a0a0b;
-  --accent-soft: rgb(255 115 72 / 0.12);
+  --accent: #2563eb;
+  --accent-hover: #3b82f6;
+  --accent-text: #1d4ed8;
+  --accent-ink: #ffffff;
+  --accent-soft: rgb(37 99 235 / 0.12);
+  --accent-ring: rgb(37 99 235 / 0.18);
+  --accent-glow: rgb(37 99 235 / 0.3);
+  /* the accent as text on the dark bars */
+  --accent-on-dark: #60a5fa;
   --danger: #dc2626;
   --danger-soft: rgb(220 38 38 / 0.08);
   --radius: 20px;
   --radius-field: 16px;
   --shadow: 0 1px 2px rgb(10 10 10 / 0.03), 0 18px 40px -28px rgb(10 10 10 / 0.2);
-  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.6;
@@ -45,7 +47,7 @@
     --muted: #a1a1aa;
     --line: rgb(255 255 255 / 0.1);
     --line-strong: rgb(255 255 255 / 0.22);
-    --accent-text: #ff8a4c;
+    --accent-text: var(--accent-on-dark);
     --danger: #ff6369;
     --danger-soft: rgb(255 99 105 / 0.1);
     --shadow: none;
@@ -64,7 +66,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-::selection { background: var(--accent); color: var(--black); }
+::selection { background: var(--accent); color: var(--accent-ink); }
 
 #app {
   min-height: 100vh;
@@ -118,7 +120,7 @@ input[type="text"], input[type="search"], input[type="email"], input[type="date"
 }
 
 input:hover, textarea:hover, select:hover { border-color: var(--line-strong); }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 4px rgb(255 115 72 / 0.18); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 4px var(--accent-ring); }
 
 textarea { resize: vertical; }
 
@@ -136,7 +138,7 @@ textarea { resize: vertical; }
   font-size: 0.95rem;
   font-weight: 800;
   letter-spacing: 0.01em;
-  box-shadow: 0 12px 30px rgb(255 115 72 / 0.3);
+  box-shadow: 0 12px 30px var(--accent-glow);
   transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s;
   text-decoration: none;
   white-space: nowrap;
@@ -194,7 +196,7 @@ legend { padding: 0; margin-bottom: 0.45rem; }
   transition: background-color 0.2s;
 }
 
-.chip:hover { background: var(--accent); color: var(--black); }
+.chip:hover { background: var(--accent); color: var(--accent-ink); }
 /* A saved search, beside the themes: outlined, so the two do not look the same. */
 .chip.saved { background: transparent; border: 1.5px solid var(--accent); }
 .chip.saved:hover { background: var(--accent); }
@@ -247,7 +249,7 @@ legend { padding: 0; margin-bottom: 0.45rem; }
   --muted: #a1a1aa;
   --line: rgb(255 255 255 / 0.1);
   --line-strong: rgb(255 255 255 / 0.22);
-  --accent-text: #ff8a4c;
+  --accent-text: var(--accent-on-dark);
   color-scheme: dark;
   position: sticky;
   top: 0;
@@ -270,15 +272,9 @@ legend { padding: 0; margin-bottom: 0.45rem; }
 
 .brand:hover { color: var(--ink); }
 
-.mark {
-  display: inline-block;
-  width: 1.15rem;
-  height: 1.15rem;
-  border: 0.28rem solid var(--accent);
-  border-radius: 0.3rem;
-}
-
-.mark.big { width: 2.2rem; height: 2.2rem; border-width: 0.5rem; border-radius: 0.55rem; }
+/* The logo of the label, beside the name. */
+.mark { display: inline-block; width: 1.15rem; height: 1.15rem; object-fit: contain; }
+.mark.big { width: 2.2rem; height: 2.2rem; }
 
 .top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; margin-left: auto; }
 .top nav a { font-weight: 600; font-size: 0.95rem; text-decoration: none; }
@@ -333,7 +329,7 @@ legend { padding: 0; margin-bottom: 0.45rem; }
 }
 
 .bottom a { color: #ffffff; }
-.bottom a:hover { color: #ff8a4c; }
+.bottom a:hover { color: var(--accent-on-dark); }
 
 main { width: 100%; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
 main.narrow { max-width: 52rem; }

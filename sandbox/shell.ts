@@ -1,6 +1,7 @@
 import type { Server } from "../deps/server.ts";
 import { cookie, SESSION_COOKIE } from "./auth.ts";
 import { ChancelaError, configProblems, ownOrigin, resolveSession, type Ctx } from "./chancela.ts";
+import { label } from "./label.ts";
 
 // The pages of the panel and the sign-in.
 //
@@ -28,15 +29,16 @@ const SHELL = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Research</title>
+<title>${escapeHtml(label.name)}</title>
 <meta name="theme-color" content="#0a0a0b">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="${escapeHtml(label.favicon)}" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/label/theme.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body data-name="${escapeHtml(label.name)}" data-tagline="${escapeHtml(label.tagline)}" data-footer="${escapeHtml(label.footer)}" data-logo="${escapeHtml(label.logo)}">
 <div id="app"><p class="loading">Carregando…</p></div>
-<noscript><p class="loading">O Research precisa de JavaScript para funcionar.</p></noscript>
+<noscript><p class="loading">O ${escapeHtml(label.name)} precisa de JavaScript para funcionar.</p></noscript>
 </body>
 </html>
 `;
@@ -106,8 +108,10 @@ function notice(origin: string, problem: string): Response {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Login indisponível · Research</title>
+<title>Login indisponível · ${escapeHtml(label.name)}</title>
+<link rel="icon" href="${escapeHtml(label.favicon)}" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/label/theme.css">
 </head>
 <body>
 <main class="notice">

@@ -1,0 +1,21 @@
+/* The brand of this installation: the accent color and the fonts. Loaded after
+   /app.css; change the values, keep the names. This theme follows
+   moljud.com.br: black, white and Moljud orange, Plus Jakarta Sans and
+   JetBrains Mono. The fonts are served from /label/fonts/. */
+
+/* Plus Jakarta Sans (text) and JetBrains Mono (labels), both under the SIL Open Font License (texts in fonts/). */
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("/label/fonts/plus-jakarta-sans-latin.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("/label/fonts/jetbrains-mono-latin.woff2") format("woff2"); }
+
+:root {
+  --accent: #ff7348;                        /* buttons, chips, the current tab */
+  --accent-hover: #ff8c66;
+  --accent-text: #c2410c;                   /* the accent as text on a light page */
+  --accent-ink: #0a0a0b;                    /* text on top of --accent */
+  --accent-soft: rgb(255 115 72 / 0.12);
+  --accent-ring: rgb(255 115 72 / 0.18);    /* around the field in focus */
+  --accent-glow: rgb(255 115 72 / 0.3);     /* under the buttons */
+  --accent-on-dark: #ff8a4c;                /* the accent as text on a dark page or bar */
+  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

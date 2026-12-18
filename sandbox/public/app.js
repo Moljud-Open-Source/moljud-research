@@ -3,6 +3,15 @@
 // only hides what the person cannot do.
 
 const app = document.getElementById("app");
+
+/** The brand of the installation, from sandbox/public/label/label.json: the server writes it on the page. */
+const LABEL = {
+  name: document.body.dataset.name || "Research",
+  tagline: document.body.dataset.tagline || "",
+  footer: document.body.dataset.footer || "",
+  logo: document.body.dataset.logo || "/label/logo.svg",
+};
+const logo = (size = "") => h("img", { class: `mark ${size}`.trim(), src: LABEL.logo, alt: "", "aria-hidden": "true" });
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 /** Who is using the panel, as /api/v1/me says. */
@@ -93,7 +102,7 @@ async function api(method, path, params) {
   try {
     response = await fetch(apiUrl(path, params), { method, headers: { "X-Vault-Request": "1" }, credentials: "same-origin" });
   } catch {
-    throw Object.assign(new Error("Sem conexão com o Research. Verifique a internet e tente de novo."), { status: 0 });
+    throw Object.assign(new Error(`Sem conexão com o ${LABEL.name}. Verifique a internet e tente de novo.`), { status: 0 });
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) throw Object.assign(new Error(data?.message ?? "Algo deu errado. Tente de novo."), { status: response.status, code: data?.error });
@@ -181,7 +190,7 @@ async function render() {
   else if (path === "/novo") view = () => formView(null);
   else if (path === "/tags") view = tagsView;
   else if (bucket) view = bucket[2] ? () => formView(decodeURIComponent(bucket[1])) : () => bucketView(decodeURIComponent(bucket[1]));
-  else view = async () => messageView("Página não encontrada", "O endereço que você abriu não existe no Research.");
+  else view = async () => messageView("Página não encontrada", `O endereço que você abriu não existe no ${LABEL.name}.`);
 
   let content;
   try {
@@ -199,7 +208,7 @@ async function render() {
 function headerBar(home) {
   const query = new URLSearchParams(location.search).get("q") ?? "";
   return h("header", { class: "top" },
-    link("/", { class: "brand", "aria-label": "Research, página inicial" }, h("span", { class: "mark", "aria-hidden": "true" }), "Research"),
+    link("/", { class: "brand", "aria-label": `${LABEL.name}, página inicial` }, logo(), LABEL.name),
     home ? h("span", { class: "grow" }) : searchForm(query, "compact"),
     h("nav", { "aria-label": "Principal" },
       searchesMenu(),
@@ -232,6 +241,7 @@ function searchesMenu() {
 
 function footerBar() {
   return h("footer", { class: "bottom" },
+    LABEL.footer && h("span", null, LABEL.footer),
     me.authenticated ? `Você entrou como ${me.email} (${me.role}).` : "Você está vendo apenas o conteúdo público.",
     me.profile_url && h("a", { href: me.profile_url, target: "_blank", rel: "noopener" }, "Tokens de API no Chancela"),
   );
@@ -253,7 +263,7 @@ function searchForm(query, variant) {
 }
 
 function messageView(title, detail, ...extra) {
-  document.title = `${title} · Research`;
+  document.title = `${title} · ${LABEL.name}`;
   return h("main", { class: "message" }, h("h1", null, title), h("p", null, detail), ...extra, h("p", null, link("/", null, "Voltar ao início")));
 }
 
@@ -265,11 +275,11 @@ const tagChip = (name) => link(`/?tag=${encodeURIComponent(name)}`, { class: "ch
 // --------------------------------------------------------------------- home
 
 async function homeView() {
-  document.title = "Research";
+  document.title = LABEL.name;
   const tags = (await api("GET", "/tags", { sort: "count", order: "desc", page_size: 30 })).items.filter((tag) => tag.buckets > 0);
   return h("main", { class: "home" },
-    h("h1", null, h("span", { class: "mark big", "aria-hidden": "true" }), "Research"),
-    h("p", { class: "lead" }, "Pesquise nos buckets: documentos, arquivos e publicações, organizados por tema."),
+    h("h1", null, logo("big"), LABEL.name),
+    LABEL.tagline && h("p", { class: "lead" }, LABEL.tagline),
     searchForm("", "hero"),
     searches.length > 0 && h("section", { class: "shortcuts", "aria-label": "Suas buscas customizadas" }, searches.map((search) => link(`/?${search.query}`, { class: "chip saved" }, search.name))),
     tags.length > 0 && h("section", { class: "shortcuts", "aria-label": "Temas" }, tags.map((tag) => tagChip(tag.name))),
@@ -322,7 +332,7 @@ async function resultsView() {
   const query = { page: new URLSearchParams(location.search).get("page"), page_size: 10 };
   for (const key of new Set(params.keys())) query[key] = params.getAll(key);
   const [answer, catalog] = await Promise.all([api("GET", "/buckets", query), all("/tags", { sort: "count", order: "desc" })]);
-  document.title = `${params.get("q") || "Buckets"} · Research`;
+  document.title = `${params.get("q") || "Buckets"} · ${LABEL.name}`;
 
   /** The address of this search with some parameters changed. */
   const hrefWith = (changes) => {
@@ -512,7 +522,7 @@ async function bucketView(slug) {
     return messageView("Bucket não encontrado", "Ele não existe, foi removido ou é privado.",
       !me.authenticated && h("p", null, "Se ele for privado e seu, entre para ver. ", h("a", { href: loginHref() }, "Entrar")));
   }
-  document.title = `${bucket.title} · Research`;
+  document.title = `${bucket.title} · ${LABEL.name}`;
 
   const filesBox = h("div", { class: "files" });
   const summary = h("span", null);
@@ -733,7 +743,7 @@ async function formView(slug) {
   if (!me.can.create) return needsRole(slug ? "Editar bucket" : "Novo bucket", "Só funcionários e administradores criam e editam buckets.");
   const [bucket, catalog] = await Promise.all([slug ? api("GET", `/buckets/${encodeURIComponent(slug)}`) : null, all("/tags", { sort: "name" })]);
   if (bucket && !bucket.can_edit) return messageView("Editar bucket", "Você só pode editar os seus próprios buckets.");
-  document.title = `${bucket ? `Editar ${bucket.title}` : "Novo bucket"} · Research`;
+  document.title = `${bucket ? `Editar ${bucket.title}` : "Novo bucket"} · ${LABEL.name}`;
 
   const title = h("input", { type: "text", name: "title", required: true, maxlength: 200, value: bucket?.title ?? "", autocomplete: "off" });
   const counter = h("span", { class: "meta" });
@@ -846,7 +856,7 @@ async function formView(slug) {
 async function tagsView() {
   if (!me.can.manage_tags) return needsRole("Tags", "Só administradores mantêm o catálogo de tags.");
   const tags = await all("/tags", { sort: "name" });
-  document.title = "Tags · Research";
+  document.title = `Tags · ${LABEL.name}`;
   const input = h("input", { type: "text", name: "name", required: true, maxlength: 41, placeholder: "por exemplo: tecnologia", "aria-label": "Nome da nova tag", autocomplete: "off" });
   const visibility = h("select", { "aria-label": "Quem pode ver a nova tag" }, h("option", { value: "public" }, "Pública"), h("option", { value: "private" }, "Privada"));
   return h("main", { class: "narrow" },
