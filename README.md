@@ -1,13 +1,16 @@
-# Research
+# Moljud Research
 
-Servidor web que guarda **buckets** (pastas com quaisquer arquivos) classificados por **temas** (tags de um catálogo mantido por administradores). É o backend da área de pesquisa e do blog institucional: o blog consome a API, e o próprio Research tem um painel de pesquisa e de edição.
+A web server that keeps **buckets** (folders with any files) classified by **topics** (tags from a catalog kept by administrators). It is the backend of Moljud's research area and institutional blog: the blog reads the API, and Moljud Research has its own panel for searching and editing.
 
-O Research não sabe o que é um "post". Um blog é só conteúdo guardado em buckets; quem monta as páginas é o blog, buscando buckets pela API.
+Moljud Research does not know what a "post" is. A blog is just content kept in buckets; the blog builds its pages by finding buckets through the API.
 
-- **Login:** pelo [Chancela](https://github.com/NEWMOLJUD/Chancela). A configuração está em **[docs/chancela.md](docs/chancela.md)**.
-- **Base:** [Redoma](https://github.com/Moljud-Open-Source/Redoma), TypeScript sem dependências de runtime, publicado em Cloudflare Workers. O manual dos comandos está em [redoma/README.md](redoma/README.md).
+- **Sign-in:** through [Chancela](https://github.com/Moljud-Open-Source/Chancela). The setup is in **[docs/chancela.md](docs/chancela.md)**.
+- **Base:** [Redoma](https://github.com/Moljud-Open-Source/Redoma), TypeScript with no runtime dependencies, published on Cloudflare Workers. The manual of the commands is in [redoma/README.md](redoma/README.md).
+- **Brand:** the name, colors, logo and fonts are in [`sandbox/public/label/`](sandbox/public/label/), and are not under the MIT license: see [License](#license).
 
-## Rodar
+## Run it
+
+Needs [Node.js](https://nodejs.org) 22.18 or newer.
 
 ```bash
 npm install
@@ -21,142 +24,161 @@ npm run dev
 npm run test
 ```
 
-Sem os segredos do Chancela o Research roda e serve a leitura pública; para entrar e criar buckets, siga [docs/chancela.md](docs/chancela.md).
+Without Chancela's secrets Moljud Research runs and serves public reading; to sign in and create buckets, follow [docs/chancela.md](docs/chancela.md).
 
-## Quem pode o quê
+## Who may do what
 
-| Quem | Pode |
+| Who | May |
 |---|---|
-| Sem login, ou `role` = `visitante` ou `aprovador` | Ler e pesquisar buckets públicos. Quem entrou, com qualquer `role`, também salva as suas buscas |
-| `role` = `funcionario` | O anterior, criar buckets e editar os seus |
-| `role` = `administrador` | Ver, editar e criar qualquer bucket; adicionar e remover tags do catálogo, e dizer se cada uma é pública ou privada |
+| Not signed in, or `role` = `visitante` or `aprovador` | Read and search public buckets. Anyone signed in, with any `role`, may also save their searches |
+| `role` = `funcionario` | The above, create buckets and edit their own |
+| `role` = `administrador` | See, edit and create any bucket; add and remove tags from the catalog, and say whether each one is public or private |
 
-Toda listagem e busca é filtrada no servidor. Um bucket privado de outra pessoa responde `404`, como se não existisse.
+The `role` values are the ones stored in the user directory (Chancela), so they are written as Moljud's installation stores them: `administrador` (administrator), `funcionario` (staff), `aprovador` (approver) and `visitante` (visitor). "The team" below means `funcionario` and `administrador`.
 
-**Tags públicas e privadas.** Uma tag pública aparece para qualquer pessoa. Uma tag privada só existe para a equipe (`funcionario` e `administrador`): para quem é de fora ela não está no catálogo, não aparece nos buckets (mesmo nos públicos) e uma busca por ela não encontra nada. Toda tag nasce pública, a não ser que o administrador a crie privada.
+Every listing and search is filtered on the server. A private bucket of someone else answers `404`, as if it did not exist.
 
-## Painel
+**Public and private tags.** A public tag shows up for anyone. A private tag exists only for the team: for anyone else it is not in the catalog, does not show on buckets (not even public ones), and a search for it finds nothing. Every tag is born public, unless the administrator creates it private.
 
-| Endereço | Tela |
+## Panel
+
+| Address | Screen |
 |---|---|
-| `/` | Início, no estilo de um buscador. Com `?q=`, `?tag=` e os outros filtros, vira a busca de buckets: é a única tela que lista buckets. Filtra por texto, temas (todas as tags do catálogo que a pessoa pode ver), quem pode ver, autor ("só os meus") e datas |
-| `/b/:slug` | O bucket: dados, tags e arquivos. Para quem pode editar, envio por arrastar e soltar |
-| `/novo`, `/b/:slug/editar` | Criar, editar e remover bucket, e escolher a imagem opcional que o identifica (o painel a reduz antes de enviar) |
-| `/tags` | Catálogo de tags (administrador): criar, remover e tornar pública ou privada |
-| `/entrar`, `/sair` | Entrar pelo Chancela e sair |
+| `/` | Home, in the style of a search engine. With `?q=`, `?tag=` and the other filters, it becomes the bucket search: it is the only screen that lists buckets. Filters by text, topics (every tag of the catalog the person may see), who may see, author ("My buckets") and dates |
+| `/b/:slug` | The bucket: data, tags and files. For whoever may edit, upload by drag and drop |
+| `/new`, `/b/:slug/edit` | Create, edit and remove a bucket, and choose the optional image that identifies it (the panel shrinks it before sending) |
+| `/tags` | Tag catalog (administrator): create, remove and make public or private |
+| `/signin`, `/signout` | Sign in through Chancela and sign out |
 
-**Buscas customizadas.** Quem entrou pode dar um nome a uma busca (o texto e os filtros do momento) com **Salvar esta busca**. As buscas salvas ficam no menu **Buscas customizadas**, na barra do topo, e na página inicial; cada pessoa vê só as suas. Uma busca salva guarda os filtros, não os resultados: abrir é buscar de novo. Salvar com um nome já usado troca a busca antiga.
+**Saved searches.** Whoever is signed in can give a name to a search (the current text and filters) with **Save this search**. Saved searches are in the **Saved searches** menu, in the top bar, and on the home page; each person sees only their own. A saved search keeps the filters, not the results: opening it searches again. Saving with a name already used replaces the old search.
 
 ## API
 
-Base: `/api/v1`. **Tudo vai na URL**, como trecho do caminho ou como query param, inclusive em `POST` e `PATCH`. A credencial é a exceção: vai no cabeçalho, nunca na URL. O corpo só é usado no `PUT` de arquivo, com os bytes do arquivo.
+Base: `/api/v1`. **Everything goes in the URL**, as part of the path or as a query parameter, including in `POST` and `PATCH`. The credential is the exception: it goes in a header, never in the URL. The body is only used in the `PUT` of a file, with the file's bytes.
 
-### Credencial
+### Credential
 
 ```bash
-curl "https://SEU-RESEARCH/api/v1/buckets?tag=blog" -H "Authorization: Bearer $RESEARCH_TOKEN"
+curl "https://YOUR-RESEARCH/api/v1/buckets?tag=blog" -H "Authorization: Bearer $RESEARCH_TOKEN"
 ```
 
-O token é um token pessoal do Chancela (`cht_…`), criado no perfil de cada pessoa, e vale o `role` do dono. Sem credencial, a API responde só o que é público. O painel, no navegador, usa o cookie de sessão; por isso toda escrita feita com cookie exige o cabeçalho `X-Vault-Request: 1` (proteção contra CSRF). Com token esse cabeçalho não é necessário.
+The token is a personal Chancela token (`cht_…`), created in each person's profile, and is worth the owner's `role`. Without a credential, the API answers only what is public. The panel, in the browser, uses the session cookie; that is why every write made with a cookie requires the header `X-Vault-Request: 1` (protection against CSRF). With a token this header is not needed.
 
-A API não responde CORS: o blog chama do servidor dele. Imagens de buckets públicos funcionam direto em um `<img src="…">` de qualquer site.
+The API does not answer CORS: the blog calls it from its own server. Images of public buckets work directly in an `<img src="…">` on any site.
 
-### Rotas
+### Routes
 
-| Rota | Faz |
+| Route | Does |
 |---|---|
-| `GET /buckets` | Busca de buckets. Filtros: `q` (título, descrição e nome de arquivo, sem diferenciar maiúsculas e acentos), `tag` (repetível; `tag_mode=all` ou `any`), `owner` (e-mail, ou `me`), `author` (e-mail, ou `me`), `vault` (só para a equipe), `visibility`, `created_from`, `created_to`, `updated_from`, `updated_to` |
-| `GET /buckets/:id` | Um bucket. `:id` é o `id` ou o `slug` |
-| `POST /buckets` | Cria. Campos: `title` (obrigatório, até 200), `description` (até 2000), `visibility` (`public` ou `private`; padrão `private`), `tag` (repetível), `author` (e-mail, ou `me`; padrão: quem cria), `created_at` (padrão: agora), `slug` (padrão: tirado do título) e `vault`. Com `slug`, o bucket nasce com esse slug ou não nasce: se já existe, responde `409 slug_taken` |
-| `PATCH /buckets/:id` | Edita os campos enviados. Enviar `tag` troca todas as tags; `tag=` vazio tira todas. `author=` vazio devolve a autoria ao dono; `vault=` vazio tira o bucket do vault. O `slug` não muda |
-| `DELETE /buckets/:id` | Remove o bucket e os arquivos, em definitivo |
-| `GET /buckets/:id/image` | Serve a imagem do bucket (a fotinha que o identifica nas listagens). 404 se não tiver |
-| `PUT /buckets/:id/image` | Define ou troca a imagem (corpo = bytes). PNG, JPEG, WebP, GIF ou AVIF, até 2 MB. Não conta como arquivo do bucket |
-| `DELETE /buckets/:id/image` | Tira a imagem |
-| `GET /buckets/:id/files` | Arquivos do bucket. Filtros: `q` (nome), `prefix` (subpasta), `content_type` (`image/` pega todas as imagens) |
-| `GET /buckets/:id/files/*path` | Serve o arquivo no seu formato. `?download=1` força o download |
-| `GET /buckets/:id/sha/*path` | Os dados do arquivo, com o `sha256` do conteúdo, sem o conteúdo. Para envio em lote: compare com o SHA local e envie só o que mudou |
-| `PUT /buckets/:id/files/*path` | Envia o arquivo (corpo = bytes, tipo no `Content-Type`). Até 50 MB. Substitui se já existir |
-| `DELETE /buckets/:id/files/*path` | Remove o arquivo |
-| `GET /tags` | Catálogo das tags que quem pergunta pode ver, cada uma com `name`, `visibility` e `buckets` (a contagem dos buckets visíveis a quem pergunta); filtros `q` e `visibility` |
-| `POST /tags/:name` | Adiciona a tag (só `administrador`). `visibility`: `public` (padrão) ou `private`. Se a tag já existe, nada muda |
-| `PATCH /tags/:name` | Troca a `visibility` da tag (só `administrador`) |
-| `DELETE /tags/:name` | Remove a tag (só `administrador`) e a tira de todos os buckets |
-| `GET /searches` | As buscas salvas de quem pergunta (exige credencial). Cada uma tem `id`, `name`, `query` (os filtros, prontos para `GET /buckets?…`) e `url` (a busca no painel) |
-| `POST /searches` | Salva uma busca: `name` (obrigatório, até 60) e os filtros de `GET /buckets`, mais `sort` e `order`. Com um nome que a pessoa já usou, troca a busca (`200`); senão cria (`201`). Até 50 por pessoa |
-| `DELETE /searches/:id` | Remove uma busca salva |
-| `GET /me` | Quem é o dono da credencial e o que pode fazer |
+| `GET /buckets` | Bucket search. Filters: `q` (title, description and file name, ignoring case and accents), `tag` (repeatable; `tag_mode=all` or `any`), `owner` (e-mail, or `me`), `author` (e-mail, or `me`), `vault` (team only), `visibility`, `created_from`, `created_to`, `updated_from`, `updated_to` |
+| `GET /buckets/:id` | One bucket. `:id` is the `id` or the `slug` |
+| `POST /buckets` | Creates. Fields: `title` (required, up to 200), `description` (up to 2000), `visibility` (`public` or `private`; default `private`), `tag` (repeatable), `author` (e-mail, or `me`; default: whoever creates), `created_at` (default: now), `slug` (default: made from the title) and `vault`. With `slug`, the bucket is born with that slug or not at all: if it exists, it answers `409 slug_taken` |
+| `PATCH /buckets/:id` | Edits the fields sent. Sending `tag` replaces all the tags; an empty `tag=` removes them all. An empty `author=` gives the authorship back to the owner; an empty `vault=` takes the bucket out of the vault. The `slug` does not change |
+| `DELETE /buckets/:id` | Removes the bucket and its files, for good |
+| `GET /buckets/:id/image` | Serves the bucket's image (the small picture that identifies it in listings). 404 if it has none |
+| `PUT /buckets/:id/image` | Sets or replaces the image (body = bytes). PNG, JPEG, WebP, GIF or AVIF, up to 2 MB. It does not count as a file of the bucket |
+| `DELETE /buckets/:id/image` | Removes the image |
+| `GET /buckets/:id/files` | Files of the bucket. Filters: `q` (name), `prefix` (subfolder), `content_type` (`image/` matches every image) |
+| `GET /buckets/:id/files/*path` | Serves the file in its own format. `?download=1` forces a download |
+| `GET /buckets/:id/sha/*path` | The file's data, with the `sha256` of its content, without the content. For batch uploads: compare with the local SHA and send only what changed |
+| `PUT /buckets/:id/files/*path` | Uploads the file (body = bytes, type in `Content-Type`). Up to 50 MB. Replaces it if it exists |
+| `DELETE /buckets/:id/files/*path` | Removes the file |
+| `GET /tags` | The catalog of tags the caller may see, each with `name`, `visibility` and `buckets` (the count of buckets visible to the caller); filters `q` and `visibility` |
+| `POST /tags/:name` | Adds the tag (`administrador` only). `visibility`: `public` (default) or `private`. If the tag exists, nothing changes |
+| `PATCH /tags/:name` | Changes the tag's `visibility` (`administrador` only) |
+| `DELETE /tags/:name` | Removes the tag (`administrador` only) and takes it off every bucket |
+| `GET /searches` | The caller's saved searches (requires a credential). Each has `id`, `name`, `query` (the filters, ready for `GET /buckets?…`) and `url` (the search in the panel) |
+| `POST /searches` | Saves a search: `name` (required, up to 60) and the filters of `GET /buckets`, plus `sort` and `order`. With a name the person already used, it replaces that search (`200`); otherwise it creates one (`201`). Up to 50 per person |
+| `DELETE /searches/:id` | Removes a saved search |
+| `GET /me` | Who owns the credential and what they may do |
 
-Datas dos filtros: `2026-12-31` ou ISO completo (`2026-12-31T15:00:00Z`).
+Dates in filters: `2026-12-31` or full ISO (`2026-12-31T15:00:00Z`).
 
-### Paginação
+### Pagination
 
-Igual em todas as listagens.
+The same in every listing.
 
-- Parâmetros: `page` (a partir de 1), `page_size` (padrão 20, máximo 100), `sort` e `order` (`asc` ou `desc`).
-- `sort` aceita, em buckets: `created_at`, `updated_at`, `title`, `size`. Em arquivos: `path`, `name`, `size`, `created_at`. Em tags: `name`, `count`, `created_at`.
-- Resposta: `{ "items": [...], "page", "page_size", "total", "total_pages" }`.
-- `GET /buckets?include=files&files_page_size=N` devolve, em cada bucket, os primeiros N arquivos em `files` (o total está em `files_total`), para listar posts sem uma chamada por bucket.
+- Parameters: `page` (from 1), `page_size` (default 20, at most 100), `sort` and `order` (`asc` or `desc`).
+- `sort` accepts, for buckets: `created_at`, `updated_at`, `title`, `size`. For files: `path`, `name`, `size`, `created_at`. For tags: `name`, `count`, `created_at`.
+- Answer: `{ "items": [...], "page", "page_size", "total", "total_pages" }`.
+- `GET /buckets?include=files&files_page_size=N` returns, in each bucket, its first N files in `files` (the total is in `files_total`), to list posts without one call per bucket.
 
-### Formatos
+### Formats
 
 ```json
 {
-  "id": "k3x9ab7xq2mn", "slug": "relatorio-anual", "title": "Relatório Anual", "description": "…",
-  "visibility": "public", "owner_email": "ana@empresa.com", "author_email": "bia@empresa.com", "vault": null, "tags": ["financeiro"],
+  "id": "k3x9ab7xq2mn", "slug": "annual-report", "title": "Annual Report", "description": "…",
+  "visibility": "public", "owner_email": "ana@example.com", "author_email": "bia@example.com", "vault": null, "tags": ["finance"],
   "created_at": "2026-12-07T12:00:00.000Z", "updated_at": "2026-12-07T12:30:00.000Z",
-  "files_total": 3, "files_size": 48213, "url": "https://SEU-RESEARCH/b/relatorio-anual",
-  "image_url": "https://SEU-RESEARCH/api/v1/buckets/k3x9ab7xq2mn/image?v=1796646600000",
+  "files_total": 3, "files_size": 48213, "url": "https://YOUR-RESEARCH/b/annual-report",
+  "image_url": "https://YOUR-RESEARCH/api/v1/buckets/k3x9ab7xq2mn/image?v=1796646600000",
   "image_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "can_edit": false
 }
 ```
 
-- **`owner_email` e `author_email`.** O dono é quem criou o bucket e quem pode editá-lo. O autor é só o nome de quem escreveu o conteúdo: é o dono, a não ser que um administrador indique outra pessoa com `author`. Só administradores definem um autor diferente de si mesmos.
-- **`created_at`** é a data de criação: a do envio, ou a que foi dita em `created_at` (`2026-12-31` ou ISO completo).
-- **`image_sha256`** é o SHA-256 da imagem do bucket, ou `null` se ele não tem imagem.
-- **`vault`** é explicado em [Vaults](#vaults). Só a equipe (`funcionario` e `administrador`) o vê: para os outros vem `null`.
+- **`owner_email` and `author_email`.** The owner is who created the bucket and who may edit it. The author is only the name of who wrote the content: it is the owner, unless an administrator names someone else with `author`. Only administrators name an author other than themselves.
+- **`created_at`** is the creation date: the upload's, or the one given in `created_at` (`2026-12-31` or full ISO).
+- **`image_sha256`** is the SHA-256 of the bucket's image, or `null` if it has no image.
+- **`vault`** is explained in [Vaults](#vaults). Only the team sees it: for anyone else it is `null`.
 
 ```json
-{ "path": "imagens/capa.png", "name": "capa.png", "size": 20480, "content_type": "image/png",
+{ "path": "images/cover.png", "name": "cover.png", "size": 20480, "content_type": "image/png",
   "created_at": "2026-12-07T12:30:00.000Z", "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-  "url": "https://SEU-RESEARCH/api/v1/buckets/k3x9ab7xq2mn/files/imagens/capa.png" }
+  "url": "https://YOUR-RESEARCH/api/v1/buckets/k3x9ab7xq2mn/files/images/cover.png" }
 ```
 
-`sha256` é o SHA-256 do conteúdo, em hexadecimal: o mesmo que `sha256sum arquivo` mostra. Vem em toda listagem de arquivos e na resposta do `PUT`, então um envio em lote confere um bucket inteiro com uma chamada. Arquivos enviados antes de o campo existir aparecem com `sha256: null` até alguém pedir `GET /buckets/:id/sha/*path`, que calcula e guarda.
+`sha256` is the SHA-256 of the content, in hexadecimal: the same that `sha256sum file` prints. It comes in every file listing and in the answer to the `PUT`, so a batch upload checks a whole bucket with one call. Files uploaded before the field existed show `sha256: null` until someone asks for `GET /buckets/:id/sha/*path`, which computes and stores it.
 
 ```json
-{ "name": "financeiro", "visibility": "public", "buckets": 4, "created_at": "2026-12-07T12:00:00.000Z" }
+{ "name": "finance", "visibility": "public", "buckets": 4, "created_at": "2026-12-07T12:00:00.000Z" }
 ```
 
-Erros: `{ "error": "codigo", "message": "…" }`. Os códigos: `invalid_param`, `invalid_path`, `invalid_image`, `unknown_tag`, `slug_taken`, `too_many_searches`, `unauthorized`, `invalid_token`, `forbidden`, `csrf`, `not_found`, `file_too_large`, `auth_unavailable`.
+Errors: `{ "error": "code", "message": "…" }`. The codes: `invalid_param`, `invalid_path`, `invalid_image`, `unknown_tag`, `slug_taken`, `too_many_searches`, `unauthorized`, `invalid_token`, `forbidden`, `csrf`, `not_found`, `file_too_large`, `auth_unavailable`.
 
 ### Vaults
 
-Um **vault** é um repositório git que guarda buckets em pastas e os envia para o Research a cada push, mandando só os arquivos que mudaram. O modelo é o [git-research-vault-template](https://github.com/NEWMOLJUD/git-research-vault-template). Para o Research, um vault é só um nome que o repositório dá a si mesmo (`area/repositorio`), guardado no campo `vault` de cada bucket que ele envia. O que um vault usa da API:
+A **vault** is a git repository that keeps buckets in folders and sends them to Moljud Research on every push, sending only the files that changed. For Moljud Research, a vault is just a name the repository gives itself (`area/repository`), kept in the `vault` field of each bucket it sends. What a vault uses from the API:
 
-- `POST /buckets?slug=…&vault=…`: o nome da pasta vira o slug, e é por ele que o vault reencontra o bucket.
-- `GET /buckets?vault=…&include=files&files_page_size=100`: todos os buckets do vault com o `sha256` de cada arquivo, em poucas chamadas.
-- `sha256` dos arquivos e `image_sha256` do bucket: o que é igual ao que está no repositório não é enviado de novo.
+- `POST /buckets?slug=…&vault=…`: the folder's name becomes the slug, and that is how the vault finds the bucket again.
+- `GET /buckets?vault=…&include=files&files_page_size=100`: every bucket of the vault with the `sha256` of each file, in a few calls.
+- The files' `sha256` and the bucket's `image_sha256`: what is the same as in the repository is not sent again.
 
-Quem cria um bucket pode marcá-lo com um `vault`. Em um bucket que já existe, só um administrador marca (é dizer que aquele repositório pode trocar os arquivos dele); o dono pode desmarcar com `vault=` vazio. Um bucket feito pelo painel tem `vault: null` e nenhum vault mexe nele.
+Whoever creates a bucket may mark it with a `vault`. On a bucket that already exists, only an administrator marks it (that is saying that repository may replace its files); the owner may unmark it with an empty `vault=`. A bucket made in the panel has `vault: null` and no vault touches it.
 
-### Arquivos servidos pelo formato
+### Files served in their format
 
-Cada arquivo é entregue com o `Content-Type` do envio (a extensão é a reserva): HTML abre como site, PDF abre no leitor do navegador, imagem, áudio e vídeo são exibidos, e o resto é baixado. Caminhos relativos funcionam: um HTML pode referenciar CSS, JS e imagens do mesmo bucket.
+Each file is delivered with the `Content-Type` of the upload (the extension is the fallback): HTML opens as a site, PDF opens in the browser's viewer, images, audio and video are shown, and the rest is downloaded. Relative paths work: an HTML file can reference CSS, JS and images of the same bucket.
 
-Como HTML enviado por um usuário executa script, HTML, SVG e XML são servidos com `Content-Security-Policy: sandbox allow-scripts`, para não agirem com a sessão de quem abre.
+Since HTML uploaded by a user runs script, HTML, SVG and XML are served with `Content-Security-Policy: sandbox allow-scripts`, so they cannot act with the session of whoever opens them.
 
-## Onde ficam os dados
+## Where the data lives
 
-- **Um banco central** (`research`, SQLite): os dados dos buckets, as tags, o índice de todos os arquivos de todos os buckets e as buscas salvas de cada pessoa. Toda busca é uma consulta a esse banco.
-- **Armazenamento de arquivos** (R2 na Cloudflare, `.data/` no computador): o conteúdo, em `buckets/<id>/<caminho>`, e a imagem de cada bucket, em `images/<id>`.
+- **One central database** (`research`, SQLite): the data of the buckets, the tags, the index of every file of every bucket and each person's saved searches. Every search is a query to this database.
+- **File storage** (R2 on Cloudflare, `.data/` on a computer): the content, in `buckets/<id>/<path>`, and each bucket's image, in `images/<id>`.
 
-## Limites conhecidos
+## Known limitations
 
-- **HTML em bucket privado** abre, mas não carrega CSS, JS e imagens relativos: o isolamento que protege a sessão de quem abre também impede o envio do cookie. Em bucket público funciona.
-- **Vídeo e áudio** são entregues inteiros, sem suporte a saltar para um ponto do arquivo antes de ele carregar.
-- **Remover bucket** apaga os arquivos em definitivo; não há lixeira nem versões. O conteúdo some do armazenamento em até alguns minutos (40 arquivos por minuto).
-- **Arquivos públicos** podem ficar até 60 segundos no cache do navegador depois de alterados ou de o bucket virar privado.
-- **Com o Chancela fora do ar**, só a leitura pública funciona.
-- Não há compartilhamento de bucket privado com pessoas específicas, nem busca dentro do conteúdo dos arquivos.
-- O app usa R2 (precisa estar ligado na conta da Cloudflare) e um dos cinco Cron Triggers da conta.
+- **HTML in a private bucket** opens, but does not load relative CSS, JS and images: the isolation that protects the session of whoever opens it also stops the cookie from being sent. In a public bucket it works.
+- **Video and audio** are delivered whole, with no support for jumping to a point of the file before it loads.
+- **Removing a bucket** deletes its files for good; there is no trash and no versions. The content leaves storage within a few minutes (40 files a minute).
+- **Public files** may stay up to 60 seconds in the browser's cache after they change or the bucket becomes private.
+- **With Chancela down**, only public reading works.
+- There is no sharing of a private bucket with specific people, and no search inside the content of files.
+- The app uses R2 (it must be turned on in the Cloudflare account) and one of the account's five Cron Triggers.
+
+## The brand
+
+Everything that makes the panel look like Moljud is in [`sandbox/public/label/`](sandbox/public/label/), and nowhere in the code:
+
+- `label.json`: the name, the tagline on the home page and the footer;
+- `theme.css`: the accent color and the fonts (the layout is in `sandbox/public/app.css`, with neutral colors);
+- `logo.svg` and `favicon.svg`;
+- `fonts/`: the fonts `theme.css` uses, with their licenses.
+
+To publish your own copy under your own brand, replace those files.
+
+## License
+
+The code is open source, under the [MIT license](LICENSE).
+
+The brand in `sandbox/public/label/` (name, tagline, footer, colors, logo and icon) belongs to Moljud and is not under the MIT license: see [LICENSE-BRAND.md](LICENSE-BRAND.md). To redistribute Moljud Research as your own product, proprietary or white-label, replace everything in that folder with your own brand. The fonts in `sandbox/public/label/fonts/` are under the SIL Open Font License, whose text is next to them.

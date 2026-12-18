@@ -67,7 +67,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
       `SELECT ${bucketColumns(user)} FROM buckets b WHERE (b.id = ? OR b.slug = ?) AND ${seen.sql} ORDER BY (b.id = ?) DESC LIMIT 1`,
       key, key, ...seen.params, key,
     );
-    if (!row) throw notFound("Bucket não encontrado.");
+    if (!row) throw notFound("Bucket not found.");
     return row;
   }
 
@@ -75,7 +75,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
   async function ownBucket(call: Call): Promise<{ user: User; bucket: BucketRow }> {
     const user = call.person();
     const bucket = await findBucket(user, call.params.id ?? "");
-    if (!canEdit(user, bucket)) throw new ApiError(403, "forbidden", "Você não pode alterar este bucket.");
+    if (!canEdit(user, bucket)) throw new ApiError(403, "forbidden", "You may not change this bucket.");
     return { user, bucket };
   }
 
@@ -84,14 +84,14 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     if (!q.has("tag")) return null;
     const names = [...new Set(q.getAll("tag").filter((raw) => raw.trim() !== "").map((raw) => {
       const name = tagName(raw);
-      if (!name) throw invalid("tag", `"${raw}" não é um nome de tag válido.`);
+      if (!name) throw invalid("tag", `"${raw}" is not a valid tag name.`);
       return name;
     }))];
-    if (names.length > MAX_TAGS) throw invalid("tag", `no máximo ${MAX_TAGS} tags por bucket.`);
+    if (names.length > MAX_TAGS) throw invalid("tag", `at most ${MAX_TAGS} tags per bucket.`);
     if (names.length === 0) return [];
     const known = await db.query<{ name: string }>(`SELECT name FROM tags WHERE name IN (${marks(names)})`, ...names);
     const missing = names.filter((name) => !known.some((tag) => tag.name === name));
-    if (missing.length > 0) throw new ApiError(422, "unknown_tag", `Tag fora do catálogo: ${missing.join(", ")}. Só administradores criam tags.`);
+    if (missing.length > 0) throw new ApiError(422, "unknown_tag", `Tag not in the catalog: ${missing.join(", ")}. Only administrators create tags.`);
     return names;
   }
 
@@ -106,8 +106,8 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
   function authorOf(user: User, raw: string): string | null {
     const author = raw.trim().toLowerCase();
     if (author === "" || author === "me") return author === "" ? null : user.email;
-    if (author.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(author)) throw invalid("author", "use um e-mail, ou me.");
-    if (author !== user.email && !isAdmin(user)) throw new ApiError(403, "forbidden", "Só administradores definem um autor diferente de si mesmos.");
+    if (author.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(author)) throw invalid("author", "use an e-mail address, or me.");
+    if (author !== user.email && !isAdmin(user)) throw new ApiError(403, "forbidden", "Only administrators name an author other than themselves.");
     return author;
   }
 
@@ -139,7 +139,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     // The first files of each bucket, in one query, so a blog lists posts without a call per bucket.
     if ((q.get("include") ?? "").split(",").includes("files") && rows.length > 0) {
       const raw = q.get("files_page_size");
-      if (raw && (!/^\d{1,4}$/.test(raw) || Number(raw) < 1)) throw invalid("files_page_size", "deve ser um número inteiro a partir de 1.");
+      if (raw && (!/^\d{1,4}$/.test(raw) || Number(raw) < 1)) throw invalid("files_page_size", "must be a whole number from 1 up.");
       const perBucket = Math.min(Number(raw || 10), 100);
       const ids = rows.map((row) => row.id);
       const byBucket = new Map<string, ReturnType<typeof fileJson>[]>(ids.map((id) => [id, []]));
@@ -162,7 +162,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
 
   route("POST", "/buckets", async (call) => {
     const user = call.person();
-    if (!canCreate(user)) throw new ApiError(403, "forbidden", "Seu perfil não permite criar buckets.");
+    if (!canCreate(user)) throw new ApiError(403, "forbidden", "Your role does not allow creating buckets.");
     const title = titleOf(call.q.get("title") ?? "");
     const description = descriptionOf(call.q.get("description") ?? "");
     const visibility = visibilityOf(call.q.get("visibility") ?? "private");
@@ -181,7 +181,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     ]);
     if (asked !== null) {
       // A slug that was asked for is that one or none: it is how a sender finds its bucket again. Never a suffix.
-      const taken = () => new ApiError(409, "slug_taken", `Já existe um bucket com o slug "${asked}". Escolha outro.`);
+      const taken = () => new ApiError(409, "slug_taken", `A bucket with the slug "${asked}" already exists. Choose another.`);
       // The id of another bucket is refused too: an address with it would open that other bucket.
       if ((await db.query("SELECT 1 FROM buckets WHERE slug = ? OR id = ? LIMIT 1", asked, asked)).length > 0) throw taken();
       await insert(asked).catch(() => {
@@ -215,7 +215,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     const vault = q.has("vault") ? vaultOf(q.get("vault") ?? "") : bucket.vault;
     // Marking a bucket that exists says a vault may replace its files: an administrator's call. Its owner may only unmark it.
     if (vault !== null && vault !== bucket.vault && !isAdmin(user)) {
-      throw new ApiError(403, "forbidden", "Só administradores ligam um bucket que já existe a um vault.");
+      throw new ApiError(403, "forbidden", "Only administrators link an existing bucket to a vault.");
     }
     await db.batch([
       ["UPDATE buckets SET title = ?, description = ?, visibility = ?, author_email = ?, vault = ?, search = ?, created_at = ?, updated_at = ? WHERE id = ?",
@@ -249,7 +249,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
   route("GET", "/buckets/:id/image", async ({ request, params, user }) => {
     const bucket = await findBucket(user, params.id ?? "");
     const stored = bucket.image_type ? await files.get(imageKey(bucket.id)) : null;
-    if (!bucket.image_type || !stored) throw notFound("Este bucket não tem imagem.");
+    if (!bucket.image_type || !stored) throw notFound("This bucket has no image.");
     const etag = stored.headers.get("ETag");
     const headers = serveHeaders({ path: "imagem", content_type: bucket.image_type }, { download: false, publicBucket: bucket.visibility === "public", etag });
     if (etag && request.headers.get("If-None-Match") === etag) {
@@ -261,13 +261,13 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
 
   route("PUT", "/buckets/:id/image", async (call) => {
     const { user, bucket } = await ownBucket(call);
-    const tooLarge = () => new ApiError(413, "file_too_large", `A imagem passa do limite de ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`);
+    const tooLarge = () => new ApiError(413, "file_too_large", `The image is over the limit of ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`);
     if (Number(call.request.headers.get("Content-Length") ?? 0) > MAX_IMAGE_BYTES) throw tooLarge();
     const body = await call.request.arrayBuffer();
     if (body.byteLength > MAX_IMAGE_BYTES) throw tooLarge();
     // The type comes from the bytes, never from what the upload says it is.
     const type = imageType(body);
-    if (!type) throw new ApiError(415, "invalid_image", "A imagem do bucket deve ser PNG, JPEG, WebP, GIF ou AVIF.");
+    if (!type) throw new ApiError(415, "invalid_image", "The image of a bucket must be PNG, JPEG, WebP, GIF or AVIF.");
     const key = imageKey(bucket.id);
     const sha = await sha256(body);
     await files.put(key, body, type);
@@ -280,7 +280,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
 
   route("DELETE", "/buckets/:id/image", async (call) => {
     const { user, bucket } = await ownBucket(call);
-    if (!bucket.image_type) throw notFound("Este bucket não tem imagem.");
+    if (!bucket.image_type) throw notFound("This bucket has no image.");
     await db.query("UPDATE buckets SET image_type = NULL, image_sha256 = NULL, updated_at = ? WHERE id = ?", Date.now(), bucket.id);
     await files.delete(imageKey(bucket.id));
     return json(bucketJson(await findBucket(user, bucket.id), call.origin, true));
@@ -323,7 +323,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     const path = params["*"] ?? "";
     const [file] = await db.query<FileRow>(`SELECT ${fileColumns} FROM files WHERE bucket_id = ? AND path = ?`, bucket.id, path);
     const stored = file ? await files.get(storageKey(bucket.id, path)) : null;
-    if (!file || !stored) throw notFound("Arquivo não encontrado.");
+    if (!file || !stored) throw notFound("File not found.");
 
     const etag = stored.headers.get("ETag");
     const download = ["1", "true"].includes(q.get("download") ?? "");
@@ -340,11 +340,11 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     const bucket = await findBucket(user, params.id ?? "");
     const path = params["*"] ?? "";
     const [file] = await db.query<FileRow>(`SELECT ${fileColumns} FROM files WHERE bucket_id = ? AND path = ?`, bucket.id, path);
-    if (!file) throw notFound("Arquivo não encontrado.");
+    if (!file) throw notFound("File not found.");
     if (file.sha256 === null) {
       // A file older than the column: its content is read once, and the answer is kept.
       const stored = await files.get(storageKey(bucket.id, path));
-      if (!stored) throw notFound("Arquivo não encontrado.");
+      if (!stored) throw notFound("File not found.");
       file.sha256 = await sha256(await stored.arrayBuffer());
       // The time of the upload is part of the condition, so a file replaced meanwhile does not get the SHA of the old content.
       await db.query("UPDATE files SET sha256 = ? WHERE bucket_id = ? AND path = ? AND created_at = ?", file.sha256, bucket.id, path, file.created_at);
@@ -355,8 +355,8 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
   route("PUT", "/buckets/:id/files/*", async (call) => {
     const { bucket } = await ownBucket(call);
     const path = cleanPath(call.params["*"] ?? "");
-    if (!path) throw new ApiError(400, "invalid_path", "Caminho de arquivo inválido: use nomes simples separados por /, sem \"..\", com até 512 caracteres.");
-    const tooLarge = () => new ApiError(413, "file_too_large", `O arquivo passa do limite de ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
+    if (!path) throw new ApiError(400, "invalid_path", "Invalid file path: use plain names separated by /, without \"..\", up to 512 characters.");
+    const tooLarge = () => new ApiError(413, "file_too_large", `The file is over the limit of ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
     if (Number(call.request.headers.get("Content-Length") ?? 0) > MAX_FILE_BYTES) throw tooLarge();
     const body = await call.request.arrayBuffer();
     if (body.byteLength > MAX_FILE_BYTES) throw tooLarge();
@@ -383,7 +383,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
       ["DELETE FROM files WHERE bucket_id = ? AND path = ? RETURNING path", bucket.id, path],
       ["UPDATE buckets SET updated_at = ? WHERE id = ?", Date.now(), bucket.id],
     ]);
-    if (!removed || removed.length === 0) throw notFound("Arquivo não encontrado.");
+    if (!removed || removed.length === 0) throw notFound("File not found.");
     await files.delete(storageKey(bucket.id, path));
     return json({ deleted: true, path });
   });
@@ -421,9 +421,9 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
 
   function catalogKeeper(call: Call): { user: User; name: string } {
     const user = call.person();
-    if (!isAdmin(user)) throw new ApiError(403, "forbidden", "Só administradores alteram o catálogo de tags.");
+    if (!isAdmin(user)) throw new ApiError(403, "forbidden", "Only administrators change the tag catalog.");
     const name = tagName(call.params.name ?? "");
-    if (!name) throw invalid("name", "use letras, números, - _ . ou +, até 40 caracteres, sem espaços.");
+    if (!name) throw invalid("name", "use letters, numbers, - _ . or +, up to 40 characters, no spaces.");
     return { user, name };
   }
 
@@ -445,7 +445,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     const { name } = catalogKeeper(call);
     if (call.q.has("visibility")) await db.query("UPDATE tags SET visibility = ? WHERE name = ?", visibilityOf(call.q.get("visibility") ?? ""), name);
     const tag = await findTag(name);
-    if (!tag) throw notFound("Tag não encontrada.");
+    if (!tag) throw notFound("Tag not found.");
     return json(tagJson(tag));
   });
 
@@ -455,7 +455,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
       ["DELETE FROM bucket_tags WHERE tag = ?", name],
       ["DELETE FROM tags WHERE name = ? RETURNING name", name],
     ]);
-    if (!removed || removed.length === 0) throw notFound("Tag não encontrada.");
+    if (!removed || removed.length === 0) throw notFound("Tag not found.");
     return json({ deleted: true, name });
   });
 
@@ -478,17 +478,17 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
   route("POST", "/searches", async (call) => {
     const user = call.person();
     const name = (call.q.get("name") ?? "").trim().replace(/\s+/g, " ");
-    if (name === "") throw invalid("name", "dê um nome à busca.");
-    if (name.length > MAX_SEARCH_NAME) throw invalid("name", `no máximo ${MAX_SEARCH_NAME} caracteres.`);
+    if (name === "") throw invalid("name", "give the search a name.");
+    if (name.length > MAX_SEARCH_NAME) throw invalid("name", `at most ${MAX_SEARCH_NAME} characters.`);
 
     const kept = new URLSearchParams();
     for (const key of SEARCH_PARAMS) for (const value of call.q.getAll(key)) if (value.trim() !== "") kept.append(key, value.trim());
     bucketSearch(kept, user); // refuses a search GET /buckets would refuse
     const query = kept.toString() || "sort=updated_at&order=desc";
-    if (query.length > MAX_SEARCH_QUERY) throw new ApiError(400, "invalid_param", "Esta busca tem filtros demais para ser salva.");
+    if (query.length > MAX_SEARCH_QUERY) throw new ApiError(400, "invalid_param", "This search has too many filters to be saved.");
 
     const [had] = await db.query<{ total: number; same: number | null }>("SELECT COUNT(*) AS total, SUM(name = ?) AS same FROM saved_searches WHERE owner_email = ?", name, user.email);
-    if (had && !had.same && had.total >= MAX_SEARCHES) throw new ApiError(422, "too_many_searches", `Você já tem ${MAX_SEARCHES} buscas salvas. Remova alguma para salvar outra.`);
+    if (had && !had.same && had.total >= MAX_SEARCHES) throw new ApiError(422, "too_many_searches", `You already have ${MAX_SEARCHES} saved searches. Remove one to save another.`);
 
     const id = randomId();
     const now = Date.now();
@@ -505,11 +505,11 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
   route("DELETE", "/searches/:id", async (call) => {
     const user = call.person();
     const removed = await db.query("DELETE FROM saved_searches WHERE id = ? AND owner_email = ? RETURNING id", call.params.id ?? "", user.email);
-    if (removed.length === 0) throw notFound("Busca salva não encontrada.");
+    if (removed.length === 0) throw notFound("Saved search not found.");
     return json({ deleted: true, id: call.params.id });
   });
 
-  server.route("*", "/api/*",() => fail(new ApiError(404, "not_found", "Esta rota não existe. A API fica em /api/v1.")));
+  server.route("*", "/api/*",() => fail(new ApiError(404, "not_found", "This route does not exist. The API is under /api/v1.")));
 }
 
 /** Deletes from file storage the content of files whose bucket was removed. A few per run, to stay inside the limits of one run. */
@@ -536,7 +536,7 @@ function bucketSearch(q: URLSearchParams, user: User | null): { condition: strin
 
   const tags = [...new Set(q.getAll("tag").map((raw) => tagName(raw)).filter((name): name is string => name !== null))];
   const mode = q.get("tag_mode") || "all";
-  if (mode !== "all" && mode !== "any") throw invalid("tag_mode", "use all ou any.");
+  if (mode !== "all" && mode !== "any") throw invalid("tag_mode", "use all or any.");
   if (q.getAll("tag").some((raw) => raw.trim() !== "" && tagName(raw) === null)) where.push("0 = 1"); // a name no tag can have matches nothing
   // A tag the person may not see matches nothing, like a tag that does not exist.
   const tagged = (match: string) => `EXISTS (SELECT 1 FROM bucket_tags bt JOIN tags t ON t.name = bt.tag WHERE bt.bucket_id = b.id AND ${match} AND ${tagVisible(user)})`;
@@ -573,7 +573,7 @@ function bucketSearch(q: URLSearchParams, user: User | null): { condition: strin
 
   const visibility = q.get("visibility");
   if (visibility) {
-    if (visibility !== "public" && visibility !== "private") throw invalid("visibility", "use public ou private.");
+    if (visibility !== "public" && visibility !== "private") throw invalid("visibility", "use public or private.");
     where.push("b.visibility = ?");
     args.push(visibility);
   }
@@ -604,25 +604,25 @@ export function tagName(raw: string): string | null {
 
 function titleOf(raw: string): string {
   const title = raw.trim();
-  if (title === "") throw invalid("title", "o título é obrigatório.");
-  if (title.length > MAX_TITLE) throw invalid("title", `no máximo ${MAX_TITLE} caracteres.`);
+  if (title === "") throw invalid("title", "the title is required.");
+  if (title.length > MAX_TITLE) throw invalid("title", `at most ${MAX_TITLE} characters.`);
   return title;
 }
 
 function descriptionOf(raw: string): string {
   const description = raw.trim();
-  if (description.length > MAX_DESCRIPTION) throw invalid("description", `no máximo ${MAX_DESCRIPTION} caracteres.`);
+  if (description.length > MAX_DESCRIPTION) throw invalid("description", `at most ${MAX_DESCRIPTION} characters.`);
   return description;
 }
 
 function visibilityOf(raw: string): "public" | "private" {
-  if (raw !== "public" && raw !== "private") throw invalid("visibility", "use public ou private.");
+  if (raw !== "public" && raw !== "private") throw invalid("visibility", "use public or private.");
   return raw;
 }
 
 /** A slug that was asked for: lowercase letters and numbers, in words joined by "-". */
 function slugOf(raw: string): string {
-  if (raw.length > MAX_SLUG || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(raw)) throw invalid("slug", `use letras minúsculas sem acento e números, separados por "-", até ${MAX_SLUG} caracteres.`);
+  if (raw.length > MAX_SLUG || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(raw)) throw invalid("slug", `use lowercase letters without accents and numbers, separated by "-", up to ${MAX_SLUG} characters.`);
   return raw;
 }
 
@@ -630,11 +630,11 @@ function slugOf(raw: string): string {
 function vaultOf(raw: string): string | null {
   const vault = raw.trim().toLowerCase();
   if (vault === "") return null;
-  if (!/^[a-z0-9][a-z0-9._/-]{0,99}$/.test(vault)) throw invalid("vault", "use letras, números, - _ . ou /, até 100 caracteres.");
+  if (!/^[a-z0-9][a-z0-9._/-]{0,99}$/.test(vault)) throw invalid("vault", "use letters, numbers, - _ . or /, up to 100 characters.");
   return vault;
 }
 
-/** The title as part of an address: "Relatório 2026!" becomes "relatorio-2026". */
+/** The title as part of an address: "Annual Report 2026!" becomes "annual-report-2026". */
 export function slugify(title: string): string {
   return fold(title).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "") || "bucket";
 }

@@ -19,15 +19,15 @@ export function fail(error: ApiError): Response {
   return json({ error: error.code, message: error.message }, error.status);
 }
 
-export const notFound = (what = "Não encontrado.") => new ApiError(404, "not_found", what);
-export const invalid = (param: string, why: string) => new ApiError(400, "invalid_param", `Parâmetro "${param}": ${why}`);
+export const notFound = (what = "Not found.") => new ApiError(404, "not_found", what);
+export const invalid = (param: string, why: string) => new ApiError(400, "invalid_param", `Parameter "${param}": ${why}`);
 
 export type Paging = { page: number; pageSize: number; orderBy: string; limit: number; offset: number };
 
 function positive(params: URLSearchParams, name: string, fallback: number, max: number): number {
   const raw = params.get(name);
   if (raw === null || raw === "") return fallback;
-  if (!/^\d{1,9}$/.test(raw) || Number(raw) < 1) throw invalid(name, "deve ser um número inteiro a partir de 1.");
+  if (!/^\d{1,9}$/.test(raw) || Number(raw) < 1) throw invalid(name, "must be a whole number from 1 up.");
   return Math.min(Number(raw), max);
 }
 
@@ -39,9 +39,9 @@ export function paging(params: URLSearchParams, sorts: Record<string, string>, f
   const page = positive(params, "page", 1, 1_000_000);
   const pageSize = positive(params, "page_size", 20, 100);
   const sort = params.get("sort") || fallback.sort;
-  if (!Object.hasOwn(sorts, sort)) throw invalid("sort", `use um de: ${Object.keys(sorts).join(", ")}.`);
+  if (!Object.hasOwn(sorts, sort)) throw invalid("sort", `use one of: ${Object.keys(sorts).join(", ")}.`);
   const order = (params.get("order") || (params.get("sort") ? "asc" : fallback.order)).toLowerCase();
-  if (order !== "asc" && order !== "desc") throw invalid("order", "use asc ou desc.");
+  if (order !== "asc" && order !== "desc") throw invalid("order", "use asc or desc.");
   return { page, pageSize, orderBy: `${sorts[sort]} ${order.toUpperCase()}, ${tiebreak}`, limit: pageSize, offset: (page - 1) * pageSize };
 }
 
@@ -49,7 +49,7 @@ export function paged<T>(items: T[], total: number, p: Paging) {
   return { items, page: p.page, page_size: p.pageSize, total, total_pages: Math.ceil(total / p.pageSize) };
 }
 
-/** Lowercase and without accents, so "Relatório" is found by "relatorio". */
+/** Lowercase and without accents, so "Café" is found by "cafe". */
 export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
@@ -65,7 +65,7 @@ export function instant(params: URLSearchParams, name: string, end = false): num
   if (raw === null || raw === "") return null;
   if (/^\d{10,16}$/.test(raw)) return Number(raw);
   const time = Date.parse(raw);
-  if (Number.isNaN(time)) throw invalid(name, "use uma data como 2026-12-31 ou 2026-12-31T15:00:00Z.");
+  if (Number.isNaN(time)) throw invalid(name, "use a date such as 2026-12-31 or 2026-12-31T15:00:00Z.");
   return end && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? time + 86_400_000 - 1 : time;
 }
 

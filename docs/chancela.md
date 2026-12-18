@@ -1,111 +1,111 @@
-# Login do Research pelo Chancela
+# Signing in to Moljud Research with Chancela
 
-O Research não guarda usuários, senhas nem sessões: quem entra é identificado pelo [Chancela](https://github.com/NEWMOLJUD/Chancela), o cadastro de usuários da Moljud. Este documento é para quem publica o Research e para quem administra o Chancela.
+Moljud Research keeps no users, passwords or sessions of its own: whoever signs in is identified by [Chancela](https://github.com/Moljud-Open-Source/Chancela), the organization's user directory. This document is for whoever publishes Moljud Research and whoever administers Chancela.
 
-**Sem esta configuração o Research já funciona para leitura pública.** O que depende dela é entrar, criar e editar buckets, e usar tokens de API.
+**Without this setup Moljud Research already works for public reading.** What depends on it is signing in, creating and editing buckets, and using API tokens.
 
-O papel de cada pessoa vem da prop `role` do Chancela:
+Each person's role comes from the `role` prop in Chancela:
 
-| `role` | Pode |
+| `role` | May |
 |---|---|
-| sem login, `visitante` ou `aprovador` | Ler e pesquisar buckets públicos |
-| `funcionario` | O anterior, criar buckets e editar os seus |
-| `administrador` | Ver, criar e editar qualquer bucket; manter o catálogo de tags |
+| not signed in, `visitante` or `aprovador` | Read and search public buckets |
+| `funcionario` | The above, create buckets and edit their own |
+| `administrador` | See, create and edit any bucket; maintain the tag catalog |
 
-`role: administrador` é independente de ser administrador do painel do Chancela. O Research só lê a prop, nunca a escreve.
+The role values are written exactly like this, in Portuguese, because they are the values stored in the `role` prop of the Moljud Chancela installation. Anything else, or no `role` at all, counts as `visitante`. `role: administrador` has nothing to do with being an administrator of Chancela's panel. Moljud Research only reads the prop, never writes it.
 
-## As variáveis de ambiente
+## The environment variables
 
-| Nome | Tipo | Obrigatória | O que é |
+| Name | Type | Required | What it is |
 |---|---|---|---|
-| `CHANCELA_URL` | Secret | sim | O endereço do Chancela, como `https://chancela.suaempresa.com`. Só o endereço, sem caminho. Precisa começar com `https://` |
-| `CHANCELA_API_KEY` | Secret | sim | A credencial deste app no Chancela. Começa com `chk_` e é mostrada **uma única vez**, quando o administrador cria o app lá |
-| `PUBLIC_ORIGIN` | Secret | não | O endereço que as pessoas abrem no navegador, como `https://research.suaempresa.com`. Veja [Um domínio que só encaminha](#um-domínio-que-só-encaminha) |
+| `CHANCELA_URL` | Secret | yes | The address of Chancela, such as `https://chancela.example.com`. Only the address, no path. Must start with `https://` |
+| `CHANCELA_API_KEY` | Secret | yes | This app's credential in Chancela. It starts with `chk_` and is shown **only once**, when the administrator creates the app there |
+| `PUBLIC_ORIGIN` | Secret | no | The address people open in the browser, such as `https://research.example.com`. See [A domain that only forwards](#a-domain-that-only-forwards) |
 
-Os valores nunca vão para o repositório, para um commit, para um chat ou para a linha de comando: só para os lugares descritos no passo 4.
+The values never go into the repository, a commit, a chat or the command line: only into the places described in step 4.
 
-## Passo a passo
+## Step by step
 
-### 1. Ligue o R2 e publique o Worker
+### 1. Turn on R2 and publish the Worker
 
-O Research guarda os arquivos no R2. Na conta da Cloudflare, abra **R2** no painel e conclua a ativação (uma vez só). Sem isso a publicação falha.
+Moljud Research keeps the files in R2. In the Cloudflare account, open **R2** in the dashboard and finish turning it on (once). Without it, publishing fails.
 
-Depois publique, de um dos dois jeitos (os detalhes estão em [redoma/README.md](../redoma/README.md#5-publish-to-cloudflare)):
+Then publish, in one of two ways (the details are in [redoma/README.md](../redoma/README.md#5-publish-to-cloudflare)):
 
-- **Pelo Git:** no painel da Cloudflare, em **Workers & Pages → Create application → GitHub**, escolha este repositório. No nome do projeto, escreva `research` (o nome que está em `wrangler.jsonc`). Deixe o comando de build vazio e, no comando de deploy, `npm run deploy`. A partir daí, cada push na `main` publica.
-- **Pelo terminal:** `npm run deploy`, no seu computador.
+- **Through Git:** in the Cloudflare dashboard, under **Workers & Pages → Create application → GitHub**, pick this repository. For the project name, type `research` (the name in `wrangler.jsonc`). Leave the build command empty and set the deploy command to `npm run deploy`. From then on, every push to `main` publishes.
+- **From a terminal:** `npm run deploy`, on your computer.
 
-Ao terminar, a Cloudflare mostra o endereço do Worker, como `https://research.SUA-CONTA.workers.dev`. Um domínio próprio é configurado no painel da Cloudflare; se for usar um, é ele que entra no passo 3.
+When it finishes, Cloudflare shows the address of the Worker, such as `https://research.YOUR-ACCOUNT.workers.dev`. A domain of your own is set up in the Cloudflare dashboard; if you use one, that is the address for step 3.
 
-### 2. No Chancela, cadastre o Research como app
+### 2. In Chancela, register Moljud Research as an app
 
-Quem administra o Chancela, no painel: **Apps → Criar app**. Dê o nome "Research".
+Whoever administers Chancela, in its panel: **Apps → Create app**. Name it "Moljud Research".
 
-O painel mostra a **credencial** (`chk_…`) uma única vez: copie e guarde num lugar seguro até o passo 4. Se ela se perder, use **Rotacionar credencial** e refaça o passo 4.
+The panel shows the **credential** (`chk_…`) only once: copy it and keep it somewhere safe until step 4. If it gets lost, use **Rotate credential** and redo step 4.
 
-### 3. Dê ao app o que ele precisa
+### 3. Give the app what it needs
 
-Na tela do app, no Chancela:
+On the app's page, in Chancela:
 
-- **Sites deste app:** o endereço do Research, só a origem, sem caminho (`https://research.SUA-CONTA.workers.dev`). Cadastre todos os endereços pelos quais ele é aberto. Para rodar no computador com `npm run dev`, cadastre também `http://localhost:3000`.
-- **Permissões por prop:** marque **leitura** em `role`. Nenhuma escrita.
-- **Permitir tokens de API pessoais para este app:** marque. É como o blog, os scripts e os agentes de IA usam a API.
-- **Poderes extras** (listar, criar, desativar e remover usuários): nenhum.
+- **Sites of this app:** the address of Moljud Research, only the origin, no path (`https://research.YOUR-ACCOUNT.workers.dev`). Register every address it is opened at. To run it on your computer with `npm run dev`, also register `http://localhost:3000`.
+- **Permissions per prop:** tick **read** on `role`. No write.
+- **Allow personal API tokens for this app:** tick it. This is how the blog, scripts and AI agents use the API.
+- **Extra powers** (list, create, deactivate and remove users): none.
 
-### 4. Cadastre as variáveis no Worker
+### 4. Set the variables on the Worker
 
-| Onde o Research roda | Como cadastrar |
+| Where Moljud Research runs | How to set them |
 |---|---|
-| Cloudflare, publicado pelo Git | No painel: **Workers & Pages** → o Worker → **Settings** → **Variables and Secrets** → **Add** → tipo **Secret** → nome e valor → **Deploy**. Uma vez para cada variável |
-| Cloudflare, publicado pelo terminal | `npm run secret set CHANCELA_URL` e `npm run secret set CHANCELA_API_KEY`, no terminal logado na Cloudflare. O valor é digitado num campo oculto e o comando diz para onde foi |
-| No seu computador (`npm run dev`) | Os mesmos dois comandos. O valor fica só em `.dev.vars`, que não entra no git |
+| Cloudflare, published through Git | In the dashboard: **Workers & Pages** → the Worker → **Settings** → **Variables and Secrets** → **Add** → type **Secret** → name and value → **Deploy**. Once for each variable |
+| Cloudflare, published from a terminal | `npm run secret set CHANCELA_URL` and `npm run secret set CHANCELA_API_KEY`, in a terminal signed in to Cloudflare. The value is typed at a hidden prompt, and the command says where it went |
+| On your computer (`npm run dev`) | The same two commands. The value stays only in `.dev.vars`, which Git ignores |
 
-O que é cadastrado no painel continua lá a cada novo deploy.
+What is set in the dashboard stays there on every new deploy.
 
-#### Um domínio que só encaminha
+#### A domain that only forwards
 
-Se as pessoas abrem o Research por um domínio que só **encaminha** para o Worker, o Worker enxerga o próprio endereço como `…workers.dev`, e é esse que ele informaria ao Chancela: depois do login, a pessoa seria devolvida ao endereço errado. Nesse caso cadastre também `PUBLIC_ORIGIN`, com o endereço que aparece no navegador (só o site, sem nada depois). É ele que deve estar em *Sites deste app*.
+If people open Moljud Research through a domain that only **forwards** to the Worker, the Worker sees its own address as `…workers.dev`, and that is the one it would give Chancela: after signing in, the person would be sent back to the wrong address. In that case also set `PUBLIC_ORIGIN`, with the address shown in the browser (only the site, nothing after it). That is the address that must be in *Sites of this app*.
 
-Um domínio ligado direto no Worker (**Settings → Domains & Routes**) não precisa disso.
+A domain attached directly to the Worker (**Settings → Domains & Routes**) does not need this.
 
-### 5. Confira
+### 5. Check
 
-Abra o Research numa janela anônima e clique em **Entrar**. O esperado:
+Open Moljud Research in a private window and click **Sign in**. What should happen:
 
-1. você é levado ao Chancela e entra com a conta Google;
-2. volta para a mesma página do Research, com seu e-mail no topo;
-3. o endereço fica limpo, sem `chancela_code`;
-4. se o seu `role` for `funcionario` ou `administrador`, aparece **Novo bucket**.
+1. you are taken to Chancela and sign in with the Google account;
+2. you come back to the same page of Moljud Research, with your e-mail at the top;
+3. the address is clean, without `chancela_code`;
+4. if your `role` is `funcionario` or `administrador`, **New bucket** appears.
 
-## Tokens de API
+## API tokens
 
-Cada pessoa cria os seus no próprio perfil do Chancela (`/me`), para o app Research. O token (`cht_…`) vai no cabeçalho `Authorization: Bearer cht_…` e vale o que vale o `role` do dono. O rodapé do Research tem o link para essa página quando você está logado.
+Each person creates their own in their Chancela profile (`/me`), for the Moljud Research app. The token (`cht_…`) goes in the header `Authorization: Bearer cht_…` and is worth what the owner's `role` is worth. When you are signed in, the footer of Moljud Research links to that page.
 
-## Um Worker chamando outro
+## One Worker calling another
 
-O Research e o Chancela são dois Workers, em geral na mesma conta da Cloudflare. Por padrão, a Cloudflare **bloqueia** a chamada de um Worker a outro da mesma conta pelo endereço público (erro 1042).
+Moljud Research and Chancela are two Workers, usually on the same Cloudflare account. By default, Cloudflare **blocks** a Worker from calling another Worker of the same account through its public address (error 1042).
 
-Por isso o Worker é publicado com a opção `global_fetch_strictly_public`. Ela está em `wrangler.jsonc`, em `compatibility_flags`, e quem a escreve lá é `engine/tools/config.ts`.
+That is why the Worker is published with the `global_fetch_strictly_public` flag. It is in `wrangler.jsonc`, under `compatibility_flags`, and what writes it there is `redoma/tools/config.ts`.
 
 > [!WARNING]
-> `npm run update` troca a pasta `engine/` pela versão mais nova do Redoma, que não tem essa opção. Depois de um update, confira que `compatibility_flags` continua em `wrangler.jsonc`; se sumiu, recoloque as linhas em `engine/tools/config.ts` (o `git diff` mostra quais) antes de publicar.
+> `npm run update` replaces the `redoma/` folder with the newest version of Redoma, which does not have this flag. After an update, check that `compatibility_flags` is still in `wrangler.jsonc`; if it is gone, put the lines back in `redoma/tools/config.ts` (`git diff` shows which) before publishing.
 
-## Sair e tirar o acesso
+## Signing out and taking access away
 
-- **Sair:** o link **Sair** encerra o acesso ao Research neste navegador. A sessão no Chancela continua aberta: num computador compartilhado, saia também de lá.
-- **Tirar o acesso de alguém:** desative a pessoa no Chancela, ou mude o `role` dela. Vale na requisição seguinte: o Research pergunta ao Chancela toda vez.
-- **Trocar a credencial:** em **Rotacionar credencial**, no Chancela. A antiga para de valer na hora; refaça o passo 4 com a nova.
+- **Sign out:** the **Sign out** link ends access to Moljud Research in this browser. The session in Chancela stays open: on a shared computer, sign out there too.
+- **Take someone's access away:** deactivate the person in Chancela, or change their `role`. It applies on the next request: Moljud Research asks Chancela every time.
+- **Change the credential:** with **Rotate credential**, in Chancela. The old one stops working at once; redo step 4 with the new one.
 
-## Quando algo não funciona
+## When something does not work
 
-| O que aparece | Causa | O que fazer |
+| What you see | Cause | What to do |
 |---|---|---|
-| **O login não está disponível**, com "Falta configurar: …" | A variável citada não existe no Worker, ou o valor não tem a forma esperada (`CHANCELA_URL` sem `https://`, `CHANCELA_API_KEY` que não começa com `chk_`) | Passo 4 |
-| **O login não está disponível**, com "O Chancela recusou este app" | A credencial está errada, foi rotacionada ou revogada; ou o endereço do Research não está nos **Sites deste app** | Passos 3 e 4 |
-| **O login não está disponível**, com "O Chancela não respondeu" | O Chancela está fora do ar, ou o Research não consegue chamá-lo | Abra o endereço do Chancela. Se ele abre e o Research não fala com ele, veja "Um Worker chamando outro" |
-| Entrei, mas não vejo **Novo bucket** | Seu `role` é `visitante` ou `aprovador`, ou o app não tem leitura na prop `role` | Passo 3, ou peça a mudança do seu perfil |
-| A API responde `401 invalid_token` | O token expirou, foi revogado, é de outro app, ou tokens pessoais estão desligados para o Research | Passo 3; crie outro token no perfil do Chancela |
-| A API responde `503 auth_unavailable` | O Research não conseguiu perguntar ao Chancela | As três primeiras linhas desta tabela |
-| Uma página do Chancela: "Muitas entradas em pouco tempo" | O navegador está recusando cookies | Permita cookies para o endereço do Research |
+| **Sign-in is not available**, with "Not configured yet: …" | The variable named does not exist on the Worker, or the value is not in the expected form (`CHANCELA_URL` without `https://`, a `CHANCELA_API_KEY` that does not start with `chk_`) | Step 4 |
+| **Sign-in is not available**, with "Chancela refused this app" | The credential is wrong, was rotated or revoked; or the address of Moljud Research is not among the **Sites of this app** | Steps 3 and 4 |
+| **Sign-in is not available**, with "Chancela did not answer" | Chancela is down, or Moljud Research cannot reach it | Open Chancela's address. If it opens and Moljud Research cannot talk to it, see [One Worker calling another](#one-worker-calling-another) |
+| I signed in, but I do not see **New bucket** | Your `role` is `visitante` or `aprovador`, or the app has no read access to the `role` prop | Step 3, or ask for your role to be changed |
+| The API answers `401 invalid_token` | The token expired, was revoked, belongs to another app, or personal tokens are off for Moljud Research | Step 3; create another token in your Chancela profile |
+| The API answers `503 auth_unavailable` | Moljud Research could not ask Chancela | The first three rows of this table |
+| A Chancela page: "Too many sign-ins in a short time" | The browser is refusing cookies | Allow cookies for the address of Moljud Research |
 
-O log do Worker (painel da Cloudflare → o Worker → **Logs**) registra o motivo de cada recusa do Chancela, sem nunca registrar a credencial.
+The Worker's log (Cloudflare dashboard → the Worker → **Logs**) records the reason for every refusal from Chancela, and never records the credential.

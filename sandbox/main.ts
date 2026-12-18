@@ -5,7 +5,7 @@ import { openResearch } from "./db.ts";
 import { registerPages } from "./shell.ts";
 
 /**
- * The research: a server that keeps buckets (folders with any files), classified
+ * Moljud Research: a server that keeps buckets (folders with any files), classified
  * by tags of a catalog. It is the backend of the research area and of the
  * institutional blog: the blog reads the API, and the research has its own panel.
  *

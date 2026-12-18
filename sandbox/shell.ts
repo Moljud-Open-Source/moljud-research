@@ -25,7 +25,7 @@ const PAGE_HEADERS = {
 };
 
 const SHELL = `<!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -37,8 +37,8 @@ const SHELL = `<!doctype html>
 <script type="module" src="/app.js"></script>
 </head>
 <body data-name="${escapeHtml(label.name)}" data-tagline="${escapeHtml(label.tagline)}" data-footer="${escapeHtml(label.footer)}" data-logo="${escapeHtml(label.logo)}">
-<div id="app"><p class="loading">Carregando…</p></div>
-<noscript><p class="loading">O ${escapeHtml(label.name)} precisa de JavaScript para funcionar.</p></noscript>
+<div id="app"><p class="loading">Loading…</p></div>
+<noscript><p class="loading">${escapeHtml(label.name)} needs JavaScript to work.</p></noscript>
 </body>
 </html>
 `;
@@ -70,61 +70,61 @@ export function registerPages(server: Server, ctx: Ctx): void {
     return redirect(here.href, cookies);
   }
 
-  for (const path of ["/", "/novo", "/meus", "/tags", "/b/:slug", "/b/:slug/editar"]) server.route("GET", path, page);
+  for (const path of ["/", "/new", "/tags", "/b/:slug", "/b/:slug/edit"]) server.route("GET", path, page);
 
   // Sends the person to Chancela's sign-in, and back to where they were.
-  server.route("GET", "/entrar", async (request) => {
+  server.route("GET", "/signin", async (request) => {
     const origin = ownOrigin(ctx, request);
     const problems = configProblems(ctx);
-    if (problems.length > 0) return notice(origin, `Falta configurar: ${problems.join(", ")}.`);
+    if (problems.length > 0) return notice(origin, `Not configured yet: ${problems.join(", ")}.`);
 
-    const wanted = new URL(request.url).searchParams.get("voltar") ?? "/";
+    const wanted = new URL(request.url).searchParams.get("return") ?? "/";
     const back = new URL(wanted.startsWith("/") && !wanted.startsWith("//") && !wanted.includes("\\") ? wanted : "/", origin);
     back.searchParams.delete(CODE_PARAM);
     const state = randomToken();
     back.searchParams.set(STATE_PARAM, state);
     try {
       const { next } = await resolveSession(ctx, null, back.href);
-      if (!next) return notice(origin, "O Chancela não tem nenhum site cadastrado para este app.");
+      if (!next) return notice(origin, "Chancela has no site registered for this app.");
       const secure = origin.startsWith("https:") ? "; Secure" : "";
       return redirect(next, [`${STATE_COOKIE}=${state}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${secure}`]);
     } catch (error) {
       if (!(error instanceof ChancelaError)) throw error;
       console.error(error.message);
       return notice(origin, error.trouble === "UNAVAILABLE"
-        ? "O Chancela não respondeu. Tente de novo em instantes."
-        : "O Chancela recusou este app: a credencial está errada, ou o endereço abaixo não está cadastrado nos sites do app.");
+        ? "Chancela did not answer. Try again in a moment."
+        : "Chancela refused this app: the credential is wrong, or the address below is not among the app's sites.");
     }
   });
 
   // Signs out of the research only: the session at Chancela goes on.
-  server.route("GET", "/sair", (request) => redirect(`${ownOrigin(ctx, request)}/`, [clearCookie(SESSION_COOKIE, ownOrigin(ctx, request))]));
+  server.route("GET", "/signout", (request) => redirect(`${ownOrigin(ctx, request)}/`, [clearCookie(SESSION_COOKIE, ownOrigin(ctx, request))]));
 }
 
 /** The page shown instead of the sign-in when it cannot happen. It names what is missing, never a value. */
 function notice(origin: string, problem: string): Response {
   const html = `<!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Login indisponível · ${escapeHtml(label.name)}</title>
+<title>Sign-in unavailable · ${escapeHtml(label.name)}</title>
 <link rel="icon" href="${escapeHtml(label.favicon)}" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/label/theme.css">
 </head>
 <body>
 <main class="notice">
-<h1>O login não está disponível</h1>
+<h1>Sign-in is not available</h1>
 <p>${escapeHtml(problem)}</p>
-<p>A leitura dos buckets públicos continua funcionando. Para entrar, quem publica o Research precisa concluir a configuração do Chancela:</p>
+<p>Public buckets can still be read. To enable sign-in, whoever publishes ${escapeHtml(label.name)} needs to finish setting up Chancela:</p>
 <ol>
-<li>cadastrar o Research como app no Chancela, com leitura na prop <code>role</code> e tokens de API pessoais ligados;</li>
-<li>em <em>Sites deste app</em>, cadastrar o endereço <code>${escapeHtml(origin)}</code>;</li>
-<li>cadastrar os segredos <code>CHANCELA_URL</code> e <code>CHANCELA_API_KEY</code> no Worker.</li>
+<li>register ${escapeHtml(label.name)} as an app in Chancela, with read access to the <code>role</code> prop and personal API tokens turned on;</li>
+<li>under <em>Sites of this app</em>, add the address <code>${escapeHtml(origin)}</code>;</li>
+<li>set the secrets <code>CHANCELA_URL</code> and <code>CHANCELA_API_KEY</code> on the Worker.</li>
 </ol>
-<p>O passo a passo completo está em <code>docs/chancela.md</code>, no repositório.</p>
-<p><a href="/">Voltar ao Research</a></p>
+<p>The full steps are in <code>docs/chancela.md</code>, in the repository.</p>
+<p><a href="/">Back to ${escapeHtml(label.name)}</a></p>
 </main>
 </body>
 </html>

@@ -2,7 +2,7 @@
   "name": "research",
   "version": "0.1.0",
   "private": true,
-  "description": "A TypeScript web server for Cloudflare Workers and Linux, built to be driven by AI coding agents.",
+  "description": "Moljud Research: buckets of files classified by tags, with a search API and a panel. Sign-in by Chancela. Built on Redoma, for Cloudflare Workers and Linux.",
   "license": "MIT",
   "type": "module",
   "engines": {

@@ -24,16 +24,16 @@ export function cookie(request: Request, name: string): string | null {
   return null;
 }
 
-const unavailable = () => new ApiError(503, "auth_unavailable", "O login não está disponível agora: o Chancela não respondeu ou não está configurado.");
+const unavailable = () => new ApiError(503, "auth_unavailable", "Sign-in is not available right now: Chancela did not answer or is not configured.");
 
 export async function identify(ctx: Ctx, request: Request): Promise<Identity> {
   const authorization = request.headers.get("Authorization");
   if (authorization !== null) {
     const token = /^Bearer\s+(\S+)$/i.exec(authorization.trim())?.[1];
-    if (!token || !/^cht_[A-Za-z0-9_-]{10,200}$/.test(token)) throw new ApiError(401, "invalid_token", "Token inválido. Envie um token pessoal do Chancela em Authorization: Bearer cht_…");
+    if (!token || !/^cht_[A-Za-z0-9_-]{10,200}$/.test(token)) throw new ApiError(401, "invalid_token", "Invalid token. Send a personal Chancela token in Authorization: Bearer cht_…");
     try {
       const holder = await resolveToken(ctx, token);
-      if (!holder) throw new ApiError(401, "invalid_token", "Token inválido, expirado ou revogado.");
+      if (!holder) throw new ApiError(401, "invalid_token", "Invalid, expired or revoked token.");
       return { user: { ...holder, via: "token" }, trouble: false };
     } catch (error) {
       if (!(error instanceof ChancelaError)) throw error;
@@ -58,12 +58,12 @@ export async function identify(ctx: Ctx, request: Request): Promise<Identity> {
 /** The person behind a request that changes something. Also where forged requests from other sites are refused. */
 export function requireUser(ctx: Ctx, request: Request, identity: Identity): User {
   if (identity.trouble) throw unavailable();
-  if (!identity.user) throw new ApiError(401, "unauthorized", "Entre no research ou envie um token para fazer isto.");
+  if (!identity.user) throw new ApiError(401, "unauthorized", "Sign in or send a token to do this.");
   if (identity.user.via === "cookie") {
     // A browser on another site cannot add this header without permission the research never gives.
     const origin = request.headers.get("Origin");
     if (request.headers.get("X-Vault-Request") !== "1" || (origin !== null && origin !== ownOrigin(ctx, request))) {
-      throw new ApiError(403, "csrf", "Requisição recusada: ela não partiu do painel do research.");
+      throw new ApiError(403, "csrf", "Request refused: it did not come from the panel.");
     }
   }
   return identity.user;
