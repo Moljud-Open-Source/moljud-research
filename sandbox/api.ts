@@ -1,7 +1,7 @@
 import type { Database, SqlParam } from "../deps/databases.ts";
 import type { Files } from "../deps/files.ts";
 import type { Server } from "../deps/server.ts";
-import { canCreate, canEdit, identify, isAdmin, requireUser, type Identity, type User } from "./auth.ts";
+import { isEditor, canEdit, identify, isManager, requireUser, type Identity, type User } from "./auth.ts";
 import { chancelaUrl, configProblems, ownOrigin, type Ctx } from "./chancela.ts";
 import { bucketColumns, bucketJson, fileColumns, fileJson, searchJson, tagJson, tagVisible, visible, type BucketRow, type FileRow, type SearchRow, type TagRow } from "./db.ts";
 import { cleanPath, contentType, imageKey, imageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, serveHeaders, sha256, storageKey } from "./files.ts";
@@ -91,7 +91,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     if (names.length === 0) return [];
     const known = await db.query<{ name: string }>(`SELECT name FROM tags WHERE name IN (${marks(names)})`, ...names);
     const missing = names.filter((name) => !known.some((tag) => tag.name === name));
-    if (missing.length > 0) throw new ApiError(422, "unknown_tag", `Tag not in the catalog: ${missing.join(", ")}. Only administrators create tags.`);
+    if (missing.length > 0) throw new ApiError(422, "unknown_tag", `Tag not in the catalog: ${missing.join(", ")}. Only managers create tags.`);
     return names;
   }
 
@@ -102,12 +102,12 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
   }
 
-  /** The `author` parameter: an e-mail, or `me`. Only an administrator names someone else. Empty means the owner. */
+  /** The `author` parameter: an e-mail, or `me`. Only a manager names someone else. Empty means the owner. */
   function authorOf(user: User, raw: string): string | null {
     const author = raw.trim().toLowerCase();
     if (author === "" || author === "me") return author === "" ? null : user.email;
     if (author.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(author)) throw invalid("author", "use an e-mail address, or me.");
-    if (author !== user.email && !isAdmin(user)) throw new ApiError(403, "forbidden", "Only administrators name an author other than themselves.");
+    if (author !== user.email && !isManager(user)) throw new ApiError(403, "forbidden", "Only managers name an author other than themselves.");
     return author;
   }
 
@@ -118,8 +118,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     return json({
       authenticated: user !== null,
       email: user?.email ?? null,
-      role: user?.role ?? null,
-      can: { create: canCreate(user), manage_tags: isAdmin(user), see_all: isAdmin(user) },
+      can: { create: isEditor(user), manage_tags: isManager(user), see_all: isManager(user) },
       login_configured: configProblems(ctx).length === 0,
       profile_url: user && base ? `${base}/me` : null,
     });
@@ -162,7 +161,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
 
   route("POST", "/buckets", async (call) => {
     const user = call.person();
-    if (!canCreate(user)) throw new ApiError(403, "forbidden", "Your role does not allow creating buckets.");
+    if (!isEditor(user)) throw new ApiError(403, "forbidden", "You may not create buckets. Who may is set in RESEARCH_EDITORS.");
     const title = titleOf(call.q.get("title") ?? "");
     const description = descriptionOf(call.q.get("description") ?? "");
     const visibility = visibilityOf(call.q.get("visibility") ?? "private");
@@ -213,9 +212,9 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     const author = named === bucket.owner_email ? null : named;
     const created = (q.has("created_at") ? instant(q, "created_at") : null) ?? bucket.created_at;
     const vault = q.has("vault") ? vaultOf(q.get("vault") ?? "") : bucket.vault;
-    // Marking a bucket that exists says a vault may replace its files: an administrator's call. Its owner may only unmark it.
-    if (vault !== null && vault !== bucket.vault && !isAdmin(user)) {
-      throw new ApiError(403, "forbidden", "Only administrators link an existing bucket to a vault.");
+    // Marking a bucket that exists says a vault may replace its files: a manager's call. Its owner may only unmark it.
+    if (vault !== null && vault !== bucket.vault && !isManager(user)) {
+      throw new ApiError(403, "forbidden", "Only managers link an existing bucket to a vault.");
     }
     await db.batch([
       ["UPDATE buckets SET title = ?, description = ?, visibility = ?, author_email = ?, vault = ?, search = ?, created_at = ?, updated_at = ? WHERE id = ?",
@@ -421,13 +420,13 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
 
   function catalogKeeper(call: Call): { user: User; name: string } {
     const user = call.person();
-    if (!isAdmin(user)) throw new ApiError(403, "forbidden", "Only administrators change the tag catalog.");
+    if (!isManager(user)) throw new ApiError(403, "forbidden", "Only managers change the tag catalog.");
     const name = tagName(call.params.name ?? "");
     if (!name) throw invalid("name", "use letters, numbers, - _ . or +, up to 40 characters, no spaces.");
     return { user, name };
   }
 
-  /** The tag as the catalog shows it to an administrator, who sees every bucket. */
+  /** The tag as the catalog shows it to a manager, who sees every bucket. */
   async function findTag(name: string): Promise<TagRow | undefined> {
     const [row] = await db.query<TagRow>("SELECT t.name, t.visibility, t.created_at, (SELECT COUNT(*) FROM bucket_tags bt WHERE bt.tag = t.name) AS buckets FROM tags t WHERE t.name = ?", name);
     return row;
@@ -565,7 +564,7 @@ function bucketSearch(q: URLSearchParams, user: User | null): { condition: strin
   const vault = q.get("vault")?.trim().toLowerCase();
   if (vault) {
     // The vaults exist only for the team, like the private tags: for anyone else no bucket has one.
-    if (canCreate(user)) {
+    if (isEditor(user)) {
       where.push("b.vault = ?");
       args.push(vault);
     } else where.push("0 = 1");

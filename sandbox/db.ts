@@ -1,5 +1,5 @@
 import type { Database, Databases, SqlParam } from "../deps/databases.ts";
-import { canCreate, isAdmin, type User } from "./auth.ts";
+import { isEditor, isManager, type User } from "./auth.ts";
 import { encodePath } from "./files.ts";
 import { iso } from "./http.ts";
 
@@ -60,7 +60,7 @@ export function openResearch(databases: Databases): Database {
     "ALTER TABLE tags ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private'))",
     // The SHA-256 of the content of a file, in hex. Null for a file sent before this column: filled the first time it is asked.
     "ALTER TABLE files ADD COLUMN sha256 TEXT",
-    // Who wrote what the bucket keeps, when it is not its owner. Null means the owner. Only an administrator names someone else.
+    // Who wrote what the bucket keeps, when it is not its owner. Null means the owner. Only a manager names someone else.
     "ALTER TABLE buckets ADD COLUMN author_email TEXT",
     // The git vault a bucket is sent from (a name the vault gives itself), or null for a bucket made by hand.
     "ALTER TABLE buckets ADD COLUMN vault TEXT",
@@ -70,19 +70,19 @@ export function openResearch(databases: Databases): Database {
   ]);
 }
 
-/** The condition every listing, search and count carries: public, or one's own, or everything for an administrator. */
+/** The condition every listing, search and count carries: public, or one's own, or everything for a manager. */
 export function visible(user: User | null): { sql: string; params: SqlParam[] } {
-  if (isAdmin(user)) return { sql: "1 = 1", params: [] };
+  if (isManager(user)) return { sql: "1 = 1", params: [] };
   if (user) return { sql: "(b.visibility = 'public' OR b.owner_email = ?)", params: [user.email] };
   return { sql: "b.visibility = 'public'", params: [] };
 }
 
 /**
  * The condition every place that shows or matches a tag carries, on the row `t` of `tags`: a private tag exists only
- * for the team (who may create buckets). For anyone else it is not in the catalog, not on the buckets and matches no search.
+ * for the team (editors and managers). For anyone else it is not in the catalog, not on the buckets and matches no search.
  */
 export function tagVisible(user: User | null): string {
-  return canCreate(user) ? "1 = 1" : "t.visibility = 'public'";
+  return isEditor(user) ? "1 = 1" : "t.visibility = 'public'";
 }
 
 export type BucketRow = {
@@ -93,7 +93,7 @@ export type BucketRow = {
 /** The columns of a bucket as the API shows it to this person: only the tags they may see, and the vault only to the team. Tag names never contain a comma. */
 export function bucketColumns(user: User | null): string {
   return `b.id, b.slug, b.title, b.description, b.visibility, b.owner_email, COALESCE(b.author_email, b.owner_email) AS author_email,
-  ${canCreate(user) ? "b.vault" : "NULL"} AS vault, b.image_type, b.image_sha256, b.created_at, b.updated_at,
+  ${isEditor(user) ? "b.vault" : "NULL"} AS vault, b.image_type, b.image_sha256, b.created_at, b.updated_at,
   (SELECT group_concat(tag) FROM (SELECT bt.tag FROM bucket_tags bt JOIN tags t ON t.name = bt.tag WHERE bt.bucket_id = b.id AND ${tagVisible(user)} ORDER BY bt.tag)) AS tags,
   (SELECT COUNT(*) FROM files WHERE bucket_id = b.id) AS files_total,
   (SELECT COALESCE(SUM(size), 0) FROM files WHERE bucket_id = b.id) AS files_size`;
@@ -107,7 +107,7 @@ export function bucketJson(row: BucketRow, origin: string, canEdit: boolean) {
     description: row.description,
     visibility: row.visibility,
     owner_email: row.owner_email,
-    // Who wrote it: the owner, unless an administrator named someone else. The owner is still who may edit.
+    // Who wrote it: the owner, unless a manager named someone else. The owner is still who may edit.
     author_email: row.author_email,
     // The git vault that sends this bucket, shown to the team only. Null for a bucket made by hand, and for anyone else.
     vault: row.vault,

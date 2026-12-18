@@ -1,6 +1,6 @@
 # Moljud Research
 
-A web server that keeps **buckets** (folders with any files) classified by **topics** (tags from a catalog kept by administrators). It is the backend of Moljud's research area and institutional blog: the blog reads the API, and Moljud Research has its own panel for searching and editing.
+A web server that keeps **buckets** (folders with any files) classified by **topics** (tags from a catalog kept by managers). It is the backend of Moljud's research area and institutional blog: the blog reads the API, and Moljud Research has its own panel for searching and editing.
 
 Moljud Research does not know what a "post" is. A blog is just content kept in buckets; the blog builds its pages by finding buckets through the API.
 
@@ -30,15 +30,34 @@ Without Chancela's secrets Moljud Research runs and serves public reading; to si
 
 | Who | May |
 |---|---|
-| Not signed in, or `role` = `visitante` or `aprovador` | Read and search public buckets. Anyone signed in, with any `role`, may also save their searches |
-| `role` = `funcionario` | The above, create buckets and edit their own |
-| `role` = `administrador` | See, edit and create any bucket; add and remove tags from the catalog, and say whether each one is public or private |
+| Anyone, signed in or not | Read and search public buckets. Whoever is signed in may also save their searches |
+| **Editors** | The above, create buckets and edit their own |
+| **Managers** | See, edit and create any bucket; add and remove tags from the catalog, and say whether each one is public or private |
 
-The `role` values are the ones stored in the user directory (Chancela), so they are written as Moljud's installation stores them: `administrador` (administrator), `funcionario` (staff), `aprovador` (approver) and `visitante` (visitor). "The team" below means `funcionario` and `administrador`.
+"The team" below means editors and managers.
+
+**Who is an editor or a manager is up to each installation.** Chancela keeps, for each person, an e-mail and a set of props whose format your organization defines freely. Two settings of the Worker say which of them grant each power:
+
+| Setting | Who gets the power |
+|---|---|
+| `RESEARCH_EDITORS` | Editors |
+| `RESEARCH_MANAGERS` | Managers (who are editors too) |
+
+Each setting is a list of conditions separated by commas, and whoever meets any one of them gets the power:
+
+| Condition | Who meets it |
+|---|---|
+| `email=ana@example.com` | That person |
+| `email=*@example.com` | Everyone with an e-mail of that domain |
+| `role=editor` | Whoever has the prop `role` with the value `editor` |
+| `backoffice.usertype=lawyer` | A prop inside another prop: each dot goes one level down |
+| `research.manager=true` | A prop that is `true` (numbers work the same way) |
+
+A prop that is a list matches when one of its items is the value. For example, `RESEARCH_EDITORS` = `role=editor, role=reviewer` and `RESEARCH_MANAGERS` = `email=ana@example.com`. A setting that is not set, or that cannot be read, grants nothing: until you set them, everyone only reads. Chancela's own administrators and root have no power here unless a condition gives it to them. How to set them is in [docs/chancela.md](docs/chancela.md).
 
 Every listing and search is filtered on the server. A private bucket of someone else answers `404`, as if it did not exist.
 
-**Public and private tags.** A public tag shows up for anyone. A private tag exists only for the team: for anyone else it is not in the catalog, does not show on buckets (not even public ones), and a search for it finds nothing. Every tag is born public, unless the administrator creates it private.
+**Public and private tags.** A public tag shows up for anyone. A private tag exists only for the team: for anyone else it is not in the catalog, does not show on buckets (not even public ones), and a search for it finds nothing. Every tag is born public, unless a manager creates it private.
 
 ## Panel
 
@@ -47,7 +66,7 @@ Every listing and search is filtered on the server. A private bucket of someone 
 | `/` | Home, in the style of a search engine. With `?q=`, `?tag=` and the other filters, it becomes the bucket search: it is the only screen that lists buckets. Filters by text, topics (every tag of the catalog the person may see), who may see, author ("My buckets") and dates |
 | `/b/:slug` | The bucket: data, tags and files. For whoever may edit, upload by drag and drop |
 | `/new`, `/b/:slug/edit` | Create, edit and remove a bucket, and choose the optional image that identifies it (the panel shrinks it before sending) |
-| `/tags` | Tag catalog (administrator): create, remove and make public or private |
+| `/tags` | Tag catalog (managers): create, remove and make public or private |
 | `/signin`, `/signout` | Sign in through Chancela and sign out |
 
 **Saved searches.** Whoever is signed in can give a name to a search (the current text and filters) with **Save this search**. Saved searches are in the **Saved searches** menu, in the top bar, and on the home page; each person sees only their own. A saved search keeps the filters, not the results: opening it searches again. Saving with a name already used replaces the old search.
@@ -62,7 +81,7 @@ Base: `/api/v1`. **Everything goes in the URL**, as part of the path or as a que
 curl "https://YOUR-RESEARCH/api/v1/buckets?tag=blog" -H "Authorization: Bearer $RESEARCH_TOKEN"
 ```
 
-The token is a personal Chancela token (`cht_…`), created in each person's profile, and is worth the owner's `role`. Without a credential, the API answers only what is public. The panel, in the browser, uses the session cookie; that is why every write made with a cookie requires the header `X-Vault-Request: 1` (protection against CSRF). With a token this header is not needed.
+The token is a personal Chancela token (`cht_…`), created in each person's profile, and has the powers of its owner. Without a credential, the API answers only what is public. The panel, in the browser, uses the session cookie; that is why every write made with a cookie requires the header `X-Vault-Request: 1` (protection against CSRF). With a token this header is not needed.
 
 The API does not answer CORS: the blog calls it from its own server. Images of public buckets work directly in an `<img src="…">` on any site.
 
@@ -84,9 +103,9 @@ The API does not answer CORS: the blog calls it from its own server. Images of p
 | `PUT /buckets/:id/files/*path` | Uploads the file (body = bytes, type in `Content-Type`). Up to 50 MB. Replaces it if it exists |
 | `DELETE /buckets/:id/files/*path` | Removes the file |
 | `GET /tags` | The catalog of tags the caller may see, each with `name`, `visibility` and `buckets` (the count of buckets visible to the caller); filters `q` and `visibility` |
-| `POST /tags/:name` | Adds the tag (`administrador` only). `visibility`: `public` (default) or `private`. If the tag exists, nothing changes |
-| `PATCH /tags/:name` | Changes the tag's `visibility` (`administrador` only) |
-| `DELETE /tags/:name` | Removes the tag (`administrador` only) and takes it off every bucket |
+| `POST /tags/:name` | Adds the tag (managers only). `visibility`: `public` (default) or `private`. If the tag exists, nothing changes |
+| `PATCH /tags/:name` | Changes the tag's `visibility` (managers only) |
+| `DELETE /tags/:name` | Removes the tag (managers only) and takes it off every bucket |
 | `GET /searches` | The caller's saved searches (requires a credential). Each has `id`, `name`, `query` (the filters, ready for `GET /buckets?…`) and `url` (the search in the panel) |
 | `POST /searches` | Saves a search: `name` (required, up to 60) and the filters of `GET /buckets`, plus `sort` and `order`. With a name the person already used, it replaces that search (`200`); otherwise it creates one (`201`). Up to 50 per person |
 | `DELETE /searches/:id` | Removes a saved search |
@@ -116,7 +135,7 @@ The same in every listing.
 }
 ```
 
-- **`owner_email` and `author_email`.** The owner is who created the bucket and who may edit it. The author is only the name of who wrote the content: it is the owner, unless an administrator names someone else with `author`. Only administrators name an author other than themselves.
+- **`owner_email` and `author_email`.** The owner is who created the bucket and who may edit it. The author is only the name of who wrote the content: it is the owner, unless a manager names someone else with `author`. Only managers name an author other than themselves.
 - **`created_at`** is the creation date: the upload's, or the one given in `created_at` (`2026-12-31` or full ISO).
 - **`image_sha256`** is the SHA-256 of the bucket's image, or `null` if it has no image.
 - **`vault`** is explained in [Vaults](#vaults). Only the team sees it: for anyone else it is `null`.
@@ -143,7 +162,7 @@ A **vault** is a git repository that keeps buckets in folders and sends them to 
 - `GET /buckets?vault=…&include=files&files_page_size=100`: every bucket of the vault with the `sha256` of each file, in a few calls.
 - The files' `sha256` and the bucket's `image_sha256`: what is the same as in the repository is not sent again.
 
-Whoever creates a bucket may mark it with a `vault`. On a bucket that already exists, only an administrator marks it (that is saying that repository may replace its files); the owner may unmark it with an empty `vault=`. A bucket made in the panel has `vault: null` and no vault touches it.
+Whoever creates a bucket may mark it with a `vault`. On a bucket that already exists, only a manager marks it (that is saying that repository may replace its files); the owner may unmark it with an empty `vault=`. A bucket made in the panel has `vault: null` and no vault touches it.
 
 ### Files served in their format
 

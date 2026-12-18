@@ -8,7 +8,7 @@ This file is the project's: `npm run update` never touches it.
 
 **Moljud Research** (repository `Moljud-Open-Source/moljud-research`): a server that keeps buckets (folders with any files) classified by tags, with a search API under `/api/v1` and a panel. Sign-in is done by [Chancela](https://github.com/Moljud-Open-Source/Chancela). `README.md` is the guide for people and the API reference; `docs/chancela.md` is the setup of the sign-in.
 
-Everything is in English: code, comments, the panel, the API messages and the docs. Keep it so. The one exception is the values of the `role` prop (`administrador`, `funcionario`, `aprovador`, `visitante`): they are data stored in Chancela, so they stay as they are.
+Everything is in English: code, comments, the panel, the API messages and the docs. Keep it so.
 
 The Worker, the database and the R2 bucket are named `research` (`package.json` → `name`, which `wrangler.jsonc` follows). Do not rename them: a new name publishes a new, empty app.
 
@@ -20,6 +20,7 @@ The Worker, the database and the R2 bucket are named `research` (`package.json` 
 | `api.ts` | Every route of `/api/v1` |
 | `shell.ts` | The pages of the panel (one shell for all) and the sign-in (`/signin`, `/signout`) |
 | `auth.ts` | Who is asking (token, cookie or nobody), permissions, CSRF |
+| `permissions.ts` | Who is an editor or a manager, from the rules in `RESEARCH_EDITORS` and `RESEARCH_MANAGERS` |
 | `chancela.ts` | The only file that talks to Chancela |
 | `db.ts` | The one central database: migrations, the visibility rule, rows to JSON |
 | `files.ts` | File paths, content types, headers of served files |
@@ -36,7 +37,8 @@ The Worker, the database and the R2 bucket are named `research` (`package.json` 
 - **The research does not know what a blog or a post is.** Do not add blog tables: a blog is content in buckets.
 - **Uploaded files are untrusted.** Keep the `sandbox` policy and `nosniff` in `serveHeaders` (`files.ts`).
 - **The brand lives only in `sandbox/public/label/`.** It is Moljud's and not under the MIT license (`LICENSE-BRAND.md`): never copy its name, colors, logo or fonts into code, docs or anything outside that folder. Brand changes are made there, never in code.
-- **Secrets** are `CHANCELA_URL`, `CHANCELA_API_KEY` and the optional `PUBLIC_ORIGIN`. Never read, set or print their values.
+- **Permissions are configured, never hardcoded.** Editors and managers are whoever meets `RESEARCH_EDITORS` and `RESEARCH_MANAGERS` (`permissions.ts`). Never write the props, values or e-mails of any organization into the code or the docs; Chancela's own root and administrators have no power here.
+- **Secrets and settings** are `CHANCELA_URL`, `CHANCELA_API_KEY`, and the optional `PUBLIC_ORIGIN`, `RESEARCH_EDITORS` and `RESEARCH_MANAGERS`. Never read, set or print their values.
 - The schema changes only by appending a migration in `db.ts`.
 
 ## The Redoma engine

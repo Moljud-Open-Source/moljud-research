@@ -15,7 +15,10 @@ const logo = (size = "") => h("img", { class: `mark ${size}`.trim(), src: LABEL.
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 /** Who is using the panel, as /api/v1/me says. */
-let me = { authenticated: false, email: null, role: null, can: { create: false, manage_tags: false, see_all: false } };
+let me = { authenticated: false, email: null, can: { create: false, manage_tags: false, see_all: false } };
+
+/** What the person may do, in one word: the powers come from RESEARCH_EDITORS and RESEARCH_MANAGERS. */
+const access = () => (me.can.see_all ? "manager" : me.can.create ? "editor" : "reader");
 
 /** The searches the person saved, as /api/v1/searches lists them. */
 let searches = [];
@@ -213,7 +216,7 @@ function headerBar(home) {
       me.can.manage_tags && link("/tags", { class: location.pathname === "/tags" ? "current" : "" }, "Tags"),
       me.can.create && link("/new", { class: "button small" }, "New bucket"),
       me.authenticated
-        ? h("span", { class: "who" }, h("span", { class: "email", title: `Role: ${me.role}` }, me.email), h("a", { href: "/signout" }, "Sign out"))
+        ? h("span", { class: "who" }, h("span", { class: "email", title: `Access: ${access()}` }, me.email), h("a", { href: "/signout" }, "Sign out"))
         : h("a", { href: loginHref(), class: "button small quiet" }, "Sign in"),
     ),
   );
@@ -240,7 +243,7 @@ function searchesMenu() {
 function footerBar() {
   return h("footer", { class: "bottom" },
     LABEL.footer && h("span", null, LABEL.footer),
-    me.authenticated ? `Signed in as ${me.email} (${me.role}).` : "You are seeing public content only.",
+    me.authenticated ? `Signed in as ${me.email} (${access()}).` : "You are seeing public content only.",
     me.profile_url && h("a", { href: me.profile_url, target: "_blank", rel: "noopener" }, "API tokens in Chancela"),
   );
 }
@@ -266,7 +269,7 @@ function messageView(title, detail, ...extra) {
 }
 
 /** Beside the name of a private tag, for the team: the only people who get to see one. */
-const privateMark = (tag) => tag?.visibility === "private" && h("span", { class: "badge", title: "Only the team (staff and administrators) sees this tag" }, "Private");
+const privateMark = (tag) => tag?.visibility === "private" && h("span", { class: "badge", title: "Only the team (editors and managers) sees this tag" }, "Private");
 
 const tagChip = (name) => link(`/?tag=${encodeURIComponent(name)}`, { class: "chip" }, `#${name}`);
 
@@ -505,7 +508,7 @@ function saveSearch(params) {
   return h("div", { class: "saved-search" }, open, form);
 }
 
-function needsRole(title, detail) {
+function needsAccess(title, detail) {
   return messageView(title, detail, !me.authenticated && h("p", null, h("a", { href: loginHref(), class: "button" }, "Sign in")));
 }
 
@@ -738,7 +741,7 @@ function uploader(bucket, onDone) {
 // --------------------------------------------------------- create and edit
 
 async function formView(slug) {
-  if (!me.can.create) return needsRole(slug ? "Edit bucket" : "New bucket", "Only staff and administrators create and edit buckets.");
+  if (!me.can.create) return needsAccess(slug ? "Edit bucket" : "New bucket", "Only editors and managers create and edit buckets.");
   const [bucket, catalog] = await Promise.all([slug ? api("GET", `/buckets/${encodeURIComponent(slug)}`) : null, all("/tags", { sort: "name" })]);
   if (bucket && !bucket.can_edit) return messageView("Edit bucket", "You can only edit your own buckets.");
   document.title = `${bucket ? `Edit ${bucket.title}` : "New bucket"} · ${LABEL.name}`;
@@ -818,11 +821,11 @@ async function formView(slug) {
           h("div", { class: "form-actions" }, h("button", { type: "button", class: "button small quiet", onclick: () => imagePicker.click() }, "Choose image"), imagePicker, removeImage)))),
     h("fieldset", null, h("legend", null, "Topics"),
       catalog.length === 0
-        ? h("p", { class: "meta" }, "The tag catalog is empty. ", me.can.manage_tags ? link("/tags", null, "Create tags") : "Ask an administrator to create some.")
+        ? h("p", { class: "meta" }, "The tag catalog is empty. ", me.can.manage_tags ? link("/tags", null, "Create tags") : "Ask a manager to create some.")
         : h("div", { class: "checks" }, catalog.map((tag) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "tag", value: tag.name, checked: bucket?.tags.includes(tag.name) }), `#${tag.name}`, privateMark(tag)))),
       catalog.some((tag) => tag.visibility === "private") && h("p", { class: "meta" }, "A private tag only shows up for the team, even on a public bucket.")),
     h("fieldset", null, h("legend", null, "Who can see"),
-      h("label", { class: "radio" }, h("input", { type: "radio", name: "visibility", value: "private", checked: visibility === "private" }), h("span", null, h("strong", null, "Private"), " Only you and the administrators.")),
+      h("label", { class: "radio" }, h("input", { type: "radio", name: "visibility", value: "private", checked: visibility === "private" }), h("span", null, h("strong", null, "Private"), " Only you and the managers.")),
       h("label", { class: "radio" }, h("input", { type: "radio", name: "visibility", value: "public", checked: visibility === "public" }), h("span", null, h("strong", null, "Public"), " Anyone, even without signing in."))),
     h("div", { class: "form-actions" }, save, link(bucket ? `/b/${encodeURIComponent(bucket.slug)}` : MINE, { class: "button quiet" }, "Cancel")),
   );
@@ -852,7 +855,7 @@ async function formView(slug) {
 // --------------------------------------------------------------------- tags
 
 async function tagsView() {
-  if (!me.can.manage_tags) return needsRole("Tags", "Only administrators maintain the tag catalog.");
+  if (!me.can.manage_tags) return needsAccess("Tags", "Only managers maintain the tag catalog.");
   const tags = await all("/tags", { sort: "name" });
   document.title = `Tags · ${LABEL.name}`;
   const input = h("input", { type: "text", name: "name", required: true, maxlength: 41, placeholder: "for example: technology", "aria-label": "Name of the new tag", autocomplete: "off" });
@@ -860,7 +863,7 @@ async function tagsView() {
   return h("main", { class: "narrow" },
     h("h1", null, "Tag catalog"),
     h("p", { class: "meta" }, "Tags classify buckets by topic. Use one word, without spaces: letters, numbers, hyphen, period or +."),
-    h("p", { class: "meta" }, "A public tag shows up for anyone. A private tag only shows up for the team (staff and administrators): outsiders do not see it in the catalog, in the filters or on buckets."),
+    h("p", { class: "meta" }, "A public tag shows up for anyone. A private tag only shows up for the team (editors and managers): outsiders do not see it in the catalog, in the filters or on buckets."),
     h("form", {
       class: "add-tag",
       onsubmit: async (event) => {

@@ -1,5 +1,6 @@
-import { ChancelaError, ownOrigin, resolveSession, resolveToken, type Ctx, type Role } from "./chancela.ts";
+import { ChancelaError, ownOrigin, resolveSession, resolveToken, type Ctx } from "./chancela.ts";
 import { ApiError } from "./http.ts";
+import { powersOf, type Powers } from "./permissions.ts";
 
 // Who is making a request, and what they may do.
 //
@@ -11,7 +12,7 @@ import { ApiError } from "./http.ts";
 export const SESSION_COOKIE = "chancela_app_session";
 const TOKEN = /^[A-Za-z0-9_-]{20,200}$/;
 
-export type User = { email: string; role: Role; via: "token" | "cookie" };
+export type User = { email: string; via: "token" | "cookie" } & Powers;
 
 /** `user` is null for an anonymous request. `trouble` is set when a cookie came but Chancela could not be asked. */
 export type Identity = { user: User | null; trouble: boolean };
@@ -34,7 +35,7 @@ export async function identify(ctx: Ctx, request: Request): Promise<Identity> {
     try {
       const holder = await resolveToken(ctx, token);
       if (!holder) throw new ApiError(401, "invalid_token", "Invalid, expired or revoked token.");
-      return { user: { ...holder, via: "token" }, trouble: false };
+      return { user: { email: holder.email, ...powersOf(ctx.secrets, holder), via: "token" }, trouble: false };
     } catch (error) {
       if (!(error instanceof ChancelaError)) throw error;
       console.error(error.message);
@@ -46,7 +47,7 @@ export async function identify(ctx: Ctx, request: Request): Promise<Identity> {
   if (!session || !TOKEN.test(session)) return { user: null, trouble: false };
   try {
     const answer = await resolveSession(ctx, session, `${ownOrigin(ctx, request)}/`);
-    return { user: answer.email ? { email: answer.email, role: answer.role, via: "cookie" } : null, trouble: false };
+    return { user: answer.email ? { email: answer.email, ...powersOf(ctx.secrets, { email: answer.email, props: answer.props }), via: "cookie" } : null, trouble: false };
   } catch (error) {
     if (!(error instanceof ChancelaError)) throw error;
     console.error(error.message);
@@ -69,7 +70,9 @@ export function requireUser(ctx: Ctx, request: Request, identity: Identity): Use
   return identity.user;
 }
 
-export const isAdmin = (user: User | null) => user?.role === "administrador";
-export const canCreate = (user: User | null) => user?.role === "administrador" || user?.role === "funcionario";
+/** Sees, creates and edits any bucket, and keeps the tag catalog (RESEARCH_MANAGERS). */
+export const isManager = (user: User | null) => user?.manager === true;
+/** Creates buckets and edits their own (RESEARCH_EDITORS). Managers are editors too. */
+export const isEditor = (user: User | null) => user?.editor === true;
 export const canEdit = (user: User | null, bucket: { owner_email: string }) =>
-  isAdmin(user) || (user?.role === "funcionario" && user.email === bucket.owner_email);
+  isManager(user) || (isEditor(user) && user!.email === bucket.owner_email);

@@ -1,14 +1,19 @@
 import type { App, TestOptions, Tests } from "../deps/testing.ts";
 
 // A made-up Chancela: who holds each token and each session cookie.
-const PEOPLE: Record<string, { email: string; role?: string }> = {
-  admin: { email: "ana@moljud.test", role: "administrador" },
-  staff: { email: "bia@moljud.test", role: "funcionario" },
-  other: { email: "caio@moljud.test", role: "funcionario" },
-  approver: { email: "davi@moljud.test", role: "aprovador" },
-  visitor: { email: "eva@moljud.test", role: "visitante" },
-  norole: { email: "fabio@moljud.test" },
+// Its props are made up too: what they allow comes only from RESEARCH_EDITORS and RESEARCH_MANAGERS.
+const PEOPLE: Record<string, { email: string; props?: Record<string, unknown> }> = {
+  manager: { email: "ana@example.test", props: { role: "manager" } },
+  editor: { email: "bia@example.test", props: { role: "editor" } },
+  other: { email: "caio@example.test", props: { role: "editor" } },
+  approver: { email: "davi@example.test", props: { role: "approver" } },
+  visitor: { email: "eva@example.test", props: { role: "visitor" } },
+  noprops: { email: "fabio@example.test" },
+  lawyer: { email: "gil@firm.test", props: { backoffice: { usertype: "lawyer" } } },
+  listed: { email: "hana@example.test", props: { groups: ["finance", "research"] } },
+  flagged: { email: "ivo@example.test", props: { research: { manager: true } } },
 };
+const RULES = { RESEARCH_MANAGERS: "role=manager", RESEARCH_EDITORS: "role=editor" };
 const token = (who: string) => `cht_${who}_0123456789abcdef`;
 const session = (who: string) => `sess_${who}_0123456789abcdef`;
 const CODE = "code_0123456789abcdefghij";
@@ -16,19 +21,19 @@ const CODE = "code_0123456789abcdefghij";
 let chancelaCalls = 0;
 
 const chancela: TestOptions = {
-  secrets: { CHANCELA_URL: "https://chancela.test", CHANCELA_API_KEY: "chk_0123456789abcdefghijklmn" },
+  secrets: { CHANCELA_URL: "https://chancela.test", CHANCELA_API_KEY: "chk_0123456789abcdefghijklmn", ...RULES },
   http: async (request) => {
     chancelaCalls++;
     if (request.headers.get("Authorization") !== "Bearer chk_0123456789abcdefghijklmn") return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
     const body = (await request.json()) as { token?: string | null; return_url?: string };
     const who = Object.keys(PEOPLE).find((name) => body.token === token(name) || body.token === session(name));
-    const person = who ? { valid: true, email: PEOPLE[who]!.email, expires_at: 1, props: PEOPLE[who]!.role ? { role: PEOPLE[who]!.role } : {} } : null;
+    const person = who ? { valid: true, email: PEOPLE[who]!.email, expires_at: 1, props: PEOPLE[who]!.props ?? {} } : null;
     if (request.url === "https://chancela.test/api/v1/tokens/resolve") {
       return Response.json(person && body.token === token(who!) ? person : { valid: false });
     }
     if (request.url === "https://chancela.test/api/v1/sessions/resolve") {
       if (body.token === CODE) {
-        return Response.json({ valid: true, email: PEOPLE.staff!.email, props: { role: "funcionario" }, token: session("staff"), next: body.return_url, set_cookie: `chancela_app_session=${session("staff")}; Path=/; HttpOnly; SameSite=Lax` });
+        return Response.json({ valid: true, email: PEOPLE.editor!.email, props: PEOPLE.editor!.props, token: session("editor"), next: body.return_url, set_cookie: `chancela_app_session=${session("editor")}; Path=/; HttpOnly; SameSite=Lax` });
       }
       if (person && body.token === session(who!)) return Response.json({ ...person, next: null });
       return Response.json({ valid: false, next: `https://chancela.test/auth/app/start?return=${encodeURIComponent(body.return_url ?? "")}` });
@@ -53,7 +58,7 @@ export default function ({ test, assert }: Tests) {
   const error = async (response: Response) => ((await response.json()) as Problem).error;
 
   async function tag(app: App, ...names: string[]) {
-    for (const name of names) assert.equal((await call(app, "POST", `/tags/${name}`, "admin")).status, 201);
+    for (const name of names) assert.equal((await call(app, "POST", `/tags/${name}`, "manager")).status, 201);
   }
   async function create(app: App, who: string, query: string): Promise<Bucket> {
     const response = await call(app, "POST", `/buckets?${query}`, who);
@@ -68,9 +73,9 @@ export default function ({ test, assert }: Tests) {
 
   test("anyone reads public buckets, and Chancela is never asked", chancela, async (app) => {
     await tag(app, "technology");
-    const bucket = await create(app, "staff", "title=Annual%20R%C3%A9sum%C3%A9&description=Figures%20for%202026&visibility=public&tag=technology");
+    const bucket = await create(app, "editor", "title=Annual%20R%C3%A9sum%C3%A9&description=Figures%20for%202026&visibility=public&tag=technology");
     assert.equal(bucket.slug, "annual-resume");
-    assert.equal(bucket.owner_email, "bia@moljud.test");
+    assert.equal(bucket.owner_email, "bia@example.test");
     assert.equal(bucket.tags, ["technology"]);
 
     chancelaCalls = 0;
@@ -84,9 +89,9 @@ export default function ({ test, assert }: Tests) {
   });
 
   test("a private bucket of someone else does not exist", chancela, async (app) => {
-    const secret = await create(app, "staff", "title=Secret");
+    const secret = await create(app, "editor", "title=Secret");
     assert.equal(secret.visibility, "private", "private unless said otherwise");
-    await upload(app, "staff", secret.id, "note.txt", "hi");
+    await upload(app, "editor", secret.id, "note.txt", "hi");
 
     for (const who of [undefined, "other", "visitor", "approver"]) {
       assert.equal((await call(app, "GET", `/buckets/${secret.id}`, who)).status, 404, `hidden from ${who}`);
@@ -99,44 +104,70 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await call(app, "PATCH", `/buckets/${secret.id}?title=Mine`, "other")).status, 404);
     assert.equal((await call(app, "DELETE", `/buckets/${secret.id}`, "other")).status, 404);
 
-    assert.equal((await get<Page<Bucket>>(app, "/buckets", "staff")).total, 1, "its owner sees it");
-    assert.equal((await get<Page<Bucket>>(app, "/buckets", "admin")).total, 1, "an administrator sees it");
-    assert.equal((await get<Bucket>(app, `/buckets/${secret.id}`, "admin")).can_edit, true);
+    assert.equal((await get<Page<Bucket>>(app, "/buckets", "editor")).total, 1, "its owner sees it");
+    assert.equal((await get<Page<Bucket>>(app, "/buckets", "manager")).total, 1, "a manager sees it");
+    assert.equal((await get<Bucket>(app, `/buckets/${secret.id}`, "manager")).can_edit, true);
   });
 
-  test("only funcionario and administrador create, and only on what is theirs", chancela, async (app) => {
-    for (const who of ["visitor", "approver", "norole"]) {
+  test("only editors and managers create, and editors only on what is theirs", chancela, async (app) => {
+    for (const who of ["visitor", "approver", "noprops"]) {
       assert.equal(await error(await call(app, "POST", "/buckets?title=X", who)), "forbidden", `${who} cannot create`);
     }
     assert.equal(await error(await call(app, "POST", "/buckets?title=X")), "unauthorized");
 
-    const bucket = await create(app, "staff", "title=Open&visibility=public");
+    const bucket = await create(app, "editor", "title=Open&visibility=public");
     assert.equal(await error(await call(app, "PATCH", `/buckets/${bucket.id}?title=Taken`, "other")), "forbidden");
     assert.equal(await error(await upload(app, "other", bucket.id, "a.txt", "x")), "forbidden");
     assert.equal(await error(await call(app, "DELETE", `/buckets/${bucket.id}`, "visitor")), "forbidden");
 
-    const edited = await call(app, "PATCH", `/buckets/${bucket.id}?title=Edited%20by%20Ana&visibility=private`, "admin");
+    const edited = await call(app, "PATCH", `/buckets/${bucket.id}?title=Edited%20by%20Ana&visibility=private`, "manager");
     assert.equal(edited.status, 200);
     const after = (await edited.json()) as Bucket;
-    assert.equal([after.title, after.visibility, after.slug, after.owner_email], ["Edited by Ana", "private", "open", "bia@moljud.test"], "the slug and the owner stay");
+    assert.equal([after.title, after.visibility, after.slug, after.owner_email], ["Edited by Ana", "private", "open", "bia@example.test"], "the slug and the owner stay");
+  });
+
+  test("who edits and who manages is only what the settings say", {
+    ...chancela,
+    secrets: { ...chancela.secrets, RESEARCH_EDITORS: "backoffice.usertype=lawyer, groups=research", RESEARCH_MANAGERS: " research.manager = true , email=EVA@example.test" },
+  }, async (app) => {
+    const access = async (who: string) => {
+      const { can } = await get<{ can: { create: boolean; manage_tags: boolean; see_all: boolean } }>(app, "/me", who);
+      return can.see_all && can.manage_tags && can.create ? "manager" : can.create ? "editor" : "reader";
+    };
+    assert.equal(await access("lawyer"), "editor", "a prop inside another prop");
+    assert.equal(await access("listed"), "editor", "a list that has the value");
+    assert.equal(await access("flagged"), "manager", "a prop that is true");
+    assert.equal(await access("visitor"), "manager", "an e-mail, whatever its case");
+    for (const who of ["editor", "manager", "approver", "noprops"]) assert.equal(await access(who), "reader", `${who} meets no rule here`);
+    assert.equal(await error(await call(app, "POST", "/buckets?title=X", "editor")), "forbidden");
+    assert.equal((await call(app, "POST", "/buckets?title=X", "lawyer")).status, 201);
+  });
+
+  test("with no rules, or a rule that cannot be read, nobody edits", {
+    ...chancela,
+    secrets: { CHANCELA_URL: "https://chancela.test", CHANCELA_API_KEY: "chk_0123456789abcdefghijklmn", RESEARCH_EDITORS: "email=*@firm.test", RESEARCH_MANAGERS: "role" },
+  }, async (app) => {
+    assert.equal((await call(app, "POST", "/buckets?title=X", "lawyer")).status, 201, "everyone of a domain");
+    for (const who of ["manager", "editor", "noprops"]) assert.equal(await error(await call(app, "POST", "/buckets?title=X", who)), "forbidden", `${who} gets nothing`);
+    assert.equal(await error(await call(app, "POST", "/tags/x", "manager")), "forbidden", "a broken rule grants nothing");
   });
 
   test("checks what a bucket is made of", chancela, async (app) => {
-    assert.equal(await error(await call(app, "POST", "/buckets", "staff")), "invalid_param");
-    assert.equal(await error(await call(app, "POST", `/buckets?title=${"a".repeat(201)}`, "staff")), "invalid_param");
-    assert.equal(await error(await call(app, "POST", `/buckets?title=A&description=${"a".repeat(2001)}`, "staff")), "invalid_param");
-    assert.equal(await error(await call(app, "POST", "/buckets?title=A&visibility=secret", "staff")), "invalid_param");
-    assert.equal(await error(await call(app, "POST", "/buckets?title=A&tag=nonexistent", "staff")), "unknown_tag");
-    assert.equal((await create(app, "staff", "title=Same%20Name")).slug, "same-name");
-    assert.equal((await create(app, "staff", "title=Same%20Name")).slug, "same-name-2");
-    assert.equal((await create(app, "staff", "title=%21%21%21")).slug, "bucket");
+    assert.equal(await error(await call(app, "POST", "/buckets", "editor")), "invalid_param");
+    assert.equal(await error(await call(app, "POST", `/buckets?title=${"a".repeat(201)}`, "editor")), "invalid_param");
+    assert.equal(await error(await call(app, "POST", `/buckets?title=A&description=${"a".repeat(2001)}`, "editor")), "invalid_param");
+    assert.equal(await error(await call(app, "POST", "/buckets?title=A&visibility=secret", "editor")), "invalid_param");
+    assert.equal(await error(await call(app, "POST", "/buckets?title=A&tag=nonexistent", "editor")), "unknown_tag");
+    assert.equal((await create(app, "editor", "title=Same%20Name")).slug, "same-name");
+    assert.equal((await create(app, "editor", "title=Same%20Name")).slug, "same-name-2");
+    assert.equal((await create(app, "editor", "title=%21%21%21")).slug, "bucket");
   });
 
   test("searches by text, tags, owner and dates", chancela, async (app) => {
     await tag(app, "python", "technology", "legal");
-    const a = await create(app, "staff", "title=Guide%20to%20Python&visibility=public&tag=python&tag=technology");
+    const a = await create(app, "editor", "title=Guide%20to%20Python&visibility=public&tag=python&tag=technology");
     const b = await create(app, "other", "title=Contracts&description=R%C3%A9sum%C3%A9%20templates&visibility=public&tag=legal");
-    const c = await create(app, "staff", "title=Infra&visibility=public&tag=%23Technology");
+    const c = await create(app, "editor", "title=Infra&visibility=public&tag=%23Technology");
     await upload(app, "other", b.id, "templates/Fa%C3%A7ade.pdf", "%PDF", "application/pdf");
 
     const titles = async (query: string, who?: string) => (await get<Page<Bucket>>(app, `/buckets?sort=title&${query}`, who)).items.map((item) => item.title);
@@ -148,8 +179,8 @@ export default function ({ test, assert }: Tests) {
     assert.equal(await titles("tag=technology&tag=python"), ["Guide to Python"], "all the tags, by default");
     assert.equal(await titles("tag=legal&tag=python&tag_mode=any"), ["Contracts", "Guide to Python"]);
     assert.equal(await titles("tag=none"), []);
-    assert.equal(await titles("owner=caio@moljud.test"), ["Contracts"]);
-    assert.equal(await titles("owner=me", "staff"), ["Guide to Python", "Infra"]);
+    assert.equal(await titles("owner=caio@example.test"), ["Contracts"]);
+    assert.equal(await titles("owner=me", "editor"), ["Guide to Python", "Infra"]);
     assert.equal(await titles("created_from=2020-01-01&created_to=2999-01-01"), ["Contracts", "Guide to Python", "Infra"]);
     assert.equal(await titles("created_to=2020-01-01"), []);
     assert.equal(await titles(`updated_from=${encodeURIComponent(c.created_at)}`), ["Contracts", "Infra"], "the upload updated the bucket");
@@ -164,8 +195,8 @@ export default function ({ test, assert }: Tests) {
 
   test("pages every listing the same way, and can bring the first files along", chancela, async (app) => {
     for (let i = 1; i <= 5; i++) {
-      const bucket = await create(app, "staff", `title=Post%20${i}&visibility=public`);
-      for (const name of ["c.txt", "a.txt", "b.txt"]) await upload(app, "staff", bucket.id, name, name);
+      const bucket = await create(app, "editor", `title=Post%20${i}&visibility=public`);
+      for (const name of ["c.txt", "a.txt", "b.txt"]) await upload(app, "editor", bucket.id, name, name);
     }
     const second = await get<Page<Bucket>>(app, "/buckets?sort=title&page=2&page_size=2");
     assert.equal([second.page, second.page_size, second.total, second.total_pages], [2, 2, 5, 3]);
@@ -183,18 +214,18 @@ export default function ({ test, assert }: Tests) {
   });
 
   test("keeps files and serves each in its own format", chancela, async (app) => {
-    const bucket = await create(app, "staff", "title=Site&visibility=public");
+    const bucket = await create(app, "editor", "title=Site&visibility=public");
     const page = "<!doctype html><link rel=stylesheet href=css/site.css><h1>Café</h1>";
-    const sent = await upload(app, "staff", bucket.id, "index.html", page, "text/html");
+    const sent = await upload(app, "editor", bucket.id, "index.html", page, "text/html");
     assert.equal(sent.status, 201);
     const file = (await sent.json()) as FileItem;
     assert.equal([file.path, file.name, file.size, file.content_type], ["index.html", "index.html", new TextEncoder().encode(page).length, "text/html"]);
     assert(file.url.endsWith(`/api/v1/buckets/${bucket.id}/files/index.html`));
-    assert.equal((await upload(app, "staff", bucket.id, "index.html", page, "text/html")).status, 200, "sending it again replaces it");
+    assert.equal((await upload(app, "editor", bucket.id, "index.html", page, "text/html")).status, 200, "sending it again replaces it");
 
-    await upload(app, "staff", bucket.id, "css/site.css", "h1{color:red}");
-    await upload(app, "staff", bucket.id, "docs/Final%20R%C3%A9sum%C3%A9.pdf", "%PDF-1.7", "application/pdf");
-    await upload(app, "staff", bucket.id, "data.bin", "\u0000\u0001", "application/octet-stream");
+    await upload(app, "editor", bucket.id, "css/site.css", "h1{color:red}");
+    await upload(app, "editor", bucket.id, "docs/Final%20R%C3%A9sum%C3%A9.pdf", "%PDF-1.7", "application/pdf");
+    await upload(app, "editor", bucket.id, "data.bin", "\u0000\u0001", "application/octet-stream");
 
     const html = await call(app, "GET", `/buckets/${bucket.id}/files/index.html`);
     assert.equal(await html.text(), page);
@@ -235,9 +266,9 @@ export default function ({ test, assert }: Tests) {
     assert.equal(listed.map((item) => item.sha256), await Promise.all(["h1{color:red}", "\u0000\u0001", "%PDF-1.7", page].map(sha256)), "the listing carries it, one call for the whole bucket");
     const included = (await get<Page<Bucket>>(app, `/buckets?include=files`)).items[0]!.files!;
     assert.equal(included.map((item) => item.sha256), listed.map((item) => item.sha256));
-    assert.equal((await upload(app, "staff", bucket.id, "css/site.css", "h1{color:blue}")).status, 200);
+    assert.equal((await upload(app, "editor", bucket.id, "css/site.css", "h1{color:blue}")).status, 200);
     assert.equal((await get<FileItem>(app, `/buckets/${bucket.id}/sha/css/site.css`)).sha256, await sha256("h1{color:blue}"), "a new content is a new SHA");
-    assert.equal((await upload(app, "staff", bucket.id, "css/site.css", "h1{color:red}")).status, 200);
+    assert.equal((await upload(app, "editor", bucket.id, "css/site.css", "h1{color:red}")).status, 200);
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}/sha/nothing.txt`)).status, 404);
 
     const info = await get<Bucket>(app, `/buckets/${bucket.id}`);
@@ -245,65 +276,65 @@ export default function ({ test, assert }: Tests) {
     assert.equal(info.files_size, new TextEncoder().encode(page).length + 13 + 8 + 2);
 
     for (const bad of ["a%2F..%2Fb", "..%2Fx", "a%5Cb", "%20a.txt"]) {
-      assert.equal(await error(await upload(app, "staff", bucket.id, bad, "x")), "invalid_path", `refuses ${bad}`);
+      assert.equal(await error(await upload(app, "editor", bucket.id, bad, "x")), "invalid_path", `refuses ${bad}`);
     }
-    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}/files/data.bin`, "staff")).status, 200);
-    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}/files/data.bin`, "staff")).status, 404);
+    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}/files/data.bin`, "editor")).status, 200);
+    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}/files/data.bin`, "editor")).status, 404);
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}/files/data.bin`)).status, 404);
   });
 
   test("files of a private bucket are not cached and not shared", chancela, async (app) => {
-    const bucket = await create(app, "staff", "title=Private");
-    await upload(app, "staff", bucket.id, "photo.png", "png", "image/png");
-    const file = await call(app, "GET", `/buckets/${bucket.id}/files/photo.png`, "staff");
+    const bucket = await create(app, "editor", "title=Private");
+    await upload(app, "editor", bucket.id, "photo.png", "png", "image/png");
+    const file = await call(app, "GET", `/buckets/${bucket.id}/files/photo.png`, "editor");
     assert.equal(file.status, 200);
     assert.equal(file.headers.get("Cache-Control"), "private, no-store");
     assert.equal(file.headers.get("Access-Control-Allow-Origin"), null);
     await file.arrayBuffer();
   });
 
-  test("the catalog of tags belongs to administrators", chancela, async (app) => {
-    assert.equal(await error(await call(app, "POST", "/tags/python", "staff")), "forbidden");
+  test("the catalog of tags belongs to managers", chancela, async (app) => {
+    assert.equal(await error(await call(app, "POST", "/tags/python", "editor")), "forbidden");
     assert.equal(await error(await call(app, "POST", "/tags/python")), "unauthorized");
-    assert.equal(await error(await call(app, "POST", "/tags/two%20words", "admin")), "invalid_param");
+    assert.equal(await error(await call(app, "POST", "/tags/two%20words", "manager")), "invalid_param");
     await tag(app, "%23Python", "technology");
-    assert.equal((await call(app, "POST", "/tags/python", "admin")).status, 200, "creating it again changes nothing");
+    assert.equal((await call(app, "POST", "/tags/python", "manager")).status, 200, "creating it again changes nothing");
 
-    await create(app, "staff", "title=Public&visibility=public&tag=python&tag=technology");
-    const hidden = await create(app, "staff", "title=Private&tag=python");
+    await create(app, "editor", "title=Public&visibility=public&tag=python&tag=technology");
+    const hidden = await create(app, "editor", "title=Private&tag=python");
 
     type Tag = { name: string; buckets: number };
     const counts = async (who?: string, query = "") => (await get<Page<Tag>>(app, `/tags?${query}`, who)).items.map((item) => `${item.name}:${item.buckets}`);
     assert.equal(await counts(), ["python:1", "technology:1"], "counts only what the person can see");
-    assert.equal(await counts("staff"), ["python:2", "technology:1"]);
+    assert.equal(await counts("editor"), ["python:2", "technology:1"]);
     assert.equal(await counts("other"), ["python:1", "technology:1"]);
-    assert.equal(await counts("admin", "q=tech"), ["technology:1"]);
-    assert.equal(await counts("admin", "sort=count&order=desc&page_size=1"), ["python:2"]);
+    assert.equal(await counts("manager", "q=tech"), ["technology:1"]);
+    assert.equal(await counts("manager", "sort=count&order=desc&page_size=1"), ["python:2"]);
 
-    assert.equal(await error(await call(app, "DELETE", "/tags/python", "staff")), "forbidden");
-    assert.equal((await call(app, "DELETE", "/tags/python", "admin")).status, 200);
-    assert.equal((await call(app, "DELETE", "/tags/python", "admin")).status, 404);
-    assert.equal((await get<Bucket>(app, `/buckets/${hidden.id}`, "staff")).tags, [], "removing a tag takes it off every bucket");
-    assert.equal(await counts("admin"), ["technology:1"]);
+    assert.equal(await error(await call(app, "DELETE", "/tags/python", "editor")), "forbidden");
+    assert.equal((await call(app, "DELETE", "/tags/python", "manager")).status, 200);
+    assert.equal((await call(app, "DELETE", "/tags/python", "manager")).status, 404);
+    assert.equal((await get<Bucket>(app, `/buckets/${hidden.id}`, "editor")).tags, [], "removing a tag takes it off every bucket");
+    assert.equal(await counts("manager"), ["technology:1"]);
 
-    const cleared = await call(app, "PATCH", `/buckets/${hidden.id}?tag=`, "staff");
+    const cleared = await call(app, "PATCH", `/buckets/${hidden.id}?tag=`, "editor");
     assert.equal(((await cleared.json()) as Bucket).tags, []);
   });
 
   test("a private tag exists only for the team", chancela, async (app) => {
     type Tag = { name: string; visibility: string; buckets: number; created?: boolean };
     await tag(app, "general");
-    const made = await call(app, "POST", "/tags/internal?visibility=private", "admin");
+    const made = await call(app, "POST", "/tags/internal?visibility=private", "manager");
     assert.equal(made.status, 201);
-    assert.equal((await made.json()) as Tag, { name: "internal", visibility: "private", buckets: 0, created_at: ((await get<Page<Tag & { created_at: string }>>(app, "/tags?q=internal", "admin")).items[0])!.created_at, created: true });
-    assert.equal(await error(await call(app, "POST", "/tags/other?visibility=secret", "admin")), "invalid_param");
+    assert.equal((await made.json()) as Tag, { name: "internal", visibility: "private", buckets: 0, created_at: ((await get<Page<Tag & { created_at: string }>>(app, "/tags?q=internal", "manager")).items[0])!.created_at, created: true });
+    assert.equal(await error(await call(app, "POST", "/tags/other?visibility=secret", "manager")), "invalid_param");
 
-    const bucket = await create(app, "staff", "title=Mixed&visibility=public&tag=general&tag=internal");
+    const bucket = await create(app, "editor", "title=Mixed&visibility=public&tag=general&tag=internal");
     assert.equal(bucket.tags, ["general", "internal"]);
 
     const names = async (who?: string, query = "") => (await get<Page<Tag>>(app, `/tags?${query}`, who)).items.map((item) => `${item.name}:${item.visibility}`);
-    for (const who of ["admin", "staff", "other"]) assert.equal(await names(who), ["general:public", "internal:private"], `${who} is of the team`);
-    for (const who of [undefined, "visitor", "approver", "norole"]) {
+    for (const who of ["manager", "editor", "other"]) assert.equal(await names(who), ["general:public", "internal:private"], `${who} is of the team`);
+    for (const who of [undefined, "visitor", "approver", "noprops"]) {
       assert.equal(await names(who), ["general:public"], `${who ?? "nobody"} does not get the private tag in the catalog`);
       assert.equal((await get<Page<Tag>>(app, "/tags?q=internal", who)).total, 0);
       assert.equal((await get<Page<Tag>>(app, "/tags?visibility=private", who)).total, 0);
@@ -312,52 +343,52 @@ export default function ({ test, assert }: Tests) {
       assert.equal((await get<Page<Bucket>>(app, "/buckets?tag=internal", who)).total, 0, "and a search by it finds nothing");
       assert.equal((await get<Page<Bucket>>(app, "/buckets?tag=internal&tag=general&tag_mode=any", who)).total, 1);
     }
-    assert.equal(await names("staff", "visibility=private"), ["internal:private"]);
+    assert.equal(await names("editor", "visibility=private"), ["internal:private"]);
     assert.equal((await get<Page<Bucket>>(app, "/buckets?tag=internal", "other")).total, 1);
 
-    // Only an administrator changes who sees a tag.
-    assert.equal(await error(await call(app, "PATCH", "/tags/internal?visibility=public", "staff")), "forbidden");
+    // Only a manager changes who sees a tag.
+    assert.equal(await error(await call(app, "PATCH", "/tags/internal?visibility=public", "editor")), "forbidden");
     assert.equal(await error(await call(app, "PATCH", "/tags/internal?visibility=public")), "unauthorized");
-    assert.equal(await error(await call(app, "PATCH", "/tags/internal?visibility=nothing", "admin")), "invalid_param");
-    assert.equal(await error(await call(app, "PATCH", "/tags/nonexistent?visibility=private", "admin")), "not_found");
-    const again = await call(app, "POST", "/tags/internal?visibility=public", "admin");
+    assert.equal(await error(await call(app, "PATCH", "/tags/internal?visibility=nothing", "manager")), "invalid_param");
+    assert.equal(await error(await call(app, "PATCH", "/tags/nonexistent?visibility=private", "manager")), "not_found");
+    const again = await call(app, "POST", "/tags/internal?visibility=public", "manager");
     assert.equal([again.status, ((await again.json()) as Tag).visibility], [200, "private"], "creating it again changes nothing");
 
-    const opened = await call(app, "PATCH", "/tags/internal?visibility=public", "admin");
+    const opened = await call(app, "PATCH", "/tags/internal?visibility=public", "manager");
     assert.equal(opened.status, 200);
     const shown = (await opened.json()) as Tag;
     assert.equal([shown.name, shown.visibility, shown.buckets], ["internal", "public", 1]);
     assert.equal(await names(), ["general:public", "internal:public"]);
     assert.equal((await get<Bucket>(app, `/buckets/${bucket.id}`)).tags, ["general", "internal"]);
 
-    assert.equal((await call(app, "PATCH", "/tags/general?visibility=private", "admin")).status, 200);
+    assert.equal((await call(app, "PATCH", "/tags/general?visibility=private", "manager")).status, 200);
     assert.equal((await get<Page<Bucket>>(app, "/buckets?tag=general")).total, 0);
     assert.equal((await get<Bucket>(app, `/buckets/${bucket.id}`)).tags, ["internal"]);
   });
 
   test("a bucket may have a small picture, kept apart from its files", chancela, async (app) => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
-    const bucket = await create(app, "staff", "title=With%20Photo&visibility=private");
+    const bucket = await create(app, "editor", "title=With%20Photo&visibility=private");
     assert.equal(bucket.image_url, null);
-    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "staff")).status, 404);
+    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "editor")).status, 404);
 
     // Only who may edit the bucket, and only a real picture whatever the upload says it is.
     assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, "other", { body: png })).status, 404);
     assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, undefined, { body: png })).status, 401);
-    const script = await call(app, "PUT", `/buckets/${bucket.id}/image`, "staff", { body: "<svg onload=alert(1)>", headers: { "Content-Type": "image/png" } });
+    const script = await call(app, "PUT", `/buckets/${bucket.id}/image`, "editor", { body: "<svg onload=alert(1)>", headers: { "Content-Type": "image/png" } });
     assert.equal(script.status, 415);
     assert.equal(await error(script), "invalid_image");
-    assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, "staff", { body: new Uint8Array(2 * 1024 * 1024 + 1) })).status, 413);
+    assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, "editor", { body: new Uint8Array(2 * 1024 * 1024 + 1) })).status, 413);
 
-    const saved = await call(app, "PUT", `/buckets/${bucket.id}/image`, "staff", { body: png, headers: { "Content-Type": "text/html" } });
+    const saved = await call(app, "PUT", `/buckets/${bucket.id}/image`, "editor", { body: png, headers: { "Content-Type": "text/html" } });
     assert.equal(saved.status, 200);
     const withImage = (await saved.json()) as Bucket;
     assert(withImage.image_url?.includes(`/api/v1/buckets/${bucket.id}/image?v=`));
     assert.equal(withImage.image_sha256, Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", png)), (byte) => byte.toString(16).padStart(2, "0")).join(""), "what sha256sum prints for the picture");
     assert.equal(withImage.files_total, 0, "the picture is not a file of the bucket");
-    assert.equal((await get<Page<Bucket>>(app, "/buckets", "staff")).items[0]!.image_url, withImage.image_url);
+    assert.equal((await get<Page<Bucket>>(app, "/buckets", "editor")).items[0]!.image_url, withImage.image_url);
 
-    const served = await call(app, "GET", `/buckets/${bucket.id}/image`, "staff");
+    const served = await call(app, "GET", `/buckets/${bucket.id}/image`, "editor");
     assert.equal(served.headers.get("Content-Type"), "image/png");
     assert.equal(served.headers.get("X-Content-Type-Options"), "nosniff");
     assert.equal(served.headers.get("Cache-Control"), "private, no-store");
@@ -366,132 +397,132 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`)).status, 404);
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "other")).status, 404);
 
-    const removed = await call(app, "DELETE", `/buckets/${bucket.id}/image`, "staff");
+    const removed = await call(app, "DELETE", `/buckets/${bucket.id}/image`, "editor");
     const without = (await removed.json()) as Bucket;
     assert.equal([without.image_url, without.image_sha256], [null, null]);
-    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "staff")).status, 404);
-    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}/image`, "staff")).status, 404);
+    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "editor")).status, 404);
+    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}/image`, "editor")).status, 404);
 
     // Removing the bucket takes the picture along.
-    await call(app, "PUT", `/buckets/${bucket.id}/image`, "staff", { body: png });
-    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}`, "staff")).status, 200);
-    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "staff")).status, 404);
+    await call(app, "PUT", `/buckets/${bucket.id}/image`, "editor", { body: png });
+    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}`, "editor")).status, 200);
+    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "editor")).status, 404);
   });
 
   test("a slug that is asked for is that one or none", chancela, async (app) => {
-    const bucket = await create(app, "staff", "title=Micro%20Services%20Fa%C3%A7ade&slug=micro-services");
+    const bucket = await create(app, "editor", "title=Micro%20Services%20Fa%C3%A7ade&slug=micro-services");
     assert.equal(bucket.slug, "micro-services");
-    assert.equal((await get<Bucket>(app, "/buckets/micro-services", "staff")).id, bucket.id);
+    assert.equal((await get<Bucket>(app, "/buckets/micro-services", "editor")).id, bucket.id);
 
     const again = await call(app, "POST", "/buckets?title=Another&slug=micro-services", "other");
     assert.equal(again.status, 409, "taken, even by a private bucket of someone else");
     assert.equal(await error(again), "slug_taken");
-    assert.equal(await error(await call(app, "POST", `/buckets?title=Another&slug=${bucket.id}`, "staff")), "slug_taken", "the id of a bucket is not a slug of another");
-    assert.equal((await get<Page<Bucket>>(app, "/buckets", "admin")).total, 1, "nothing was created under another name");
+    assert.equal(await error(await call(app, "POST", `/buckets?title=Another&slug=${bucket.id}`, "editor")), "slug_taken", "the id of a bucket is not a slug of another");
+    assert.equal((await get<Page<Bucket>>(app, "/buckets", "manager")).total, 1, "nothing was created under another name");
 
     for (const bad of ["With-Capital", "with space", "-start", "end-", "two--dashes", "café", "a".repeat(61), ""]) {
-      assert.equal(await error(await call(app, "POST", `/buckets?title=X&slug=${encodeURIComponent(bad)}`, "staff")), "invalid_param", `refuses "${bad}"`);
+      assert.equal(await error(await call(app, "POST", `/buckets?title=X&slug=${encodeURIComponent(bad)}`, "editor")), "invalid_param", `refuses "${bad}"`);
     }
-    assert.equal((await create(app, "staff", `title=X&slug=${"a".repeat(60)}`)).slug.length, 60);
+    assert.equal((await create(app, "editor", `title=X&slug=${"a".repeat(60)}`)).slug.length, 60);
   });
 
-  test("the author is the owner, unless an administrator names someone else", chancela, async (app) => {
-    const own = await create(app, "staff", "title=Mine&visibility=public");
-    assert.equal(own.author_email, "bia@moljud.test", "the owner, when nothing is said");
-    assert.equal((await create(app, "staff", "title=Mine%20Too&author=me")).author_email, "bia@moljud.test");
-    assert.equal((await create(app, "staff", "title=With%20E-mail&author=BIA%40moljud.test")).author_email, "bia@moljud.test");
-    assert.equal(await error(await call(app, "POST", "/buckets?title=Of%20Another&author=caio%40moljud.test", "staff")), "forbidden");
-    assert.equal(await error(await call(app, "PATCH", `/buckets/${own.id}?author=caio%40moljud.test`, "staff")), "forbidden");
-    assert.equal(await error(await call(app, "POST", "/buckets?title=X&author=nobody", "admin")), "invalid_param");
+  test("the author is the owner, unless a manager names someone else", chancela, async (app) => {
+    const own = await create(app, "editor", "title=Mine&visibility=public");
+    assert.equal(own.author_email, "bia@example.test", "the owner, when nothing is said");
+    assert.equal((await create(app, "editor", "title=Mine%20Too&author=me")).author_email, "bia@example.test");
+    assert.equal((await create(app, "editor", "title=With%20E-mail&author=BIA%40example.test")).author_email, "bia@example.test");
+    assert.equal(await error(await call(app, "POST", "/buckets?title=Of%20Another&author=caio%40example.test", "editor")), "forbidden");
+    assert.equal(await error(await call(app, "PATCH", `/buckets/${own.id}?author=caio%40example.test`, "editor")), "forbidden");
+    assert.equal(await error(await call(app, "POST", "/buckets?title=X&author=nobody", "manager")), "invalid_param");
 
-    const given = await create(app, "admin", "title=Article%20by%20Caio&visibility=public&author=caio%40moljud.test");
-    assert.equal([given.owner_email, given.author_email], ["ana@moljud.test", "caio@moljud.test"]);
+    const given = await create(app, "manager", "title=Article%20by%20Caio&visibility=public&author=caio%40example.test");
+    assert.equal([given.owner_email, given.author_email], ["ana@example.test", "caio@example.test"]);
     assert.equal((await call(app, "PATCH", `/buckets/${given.id}?title=Taken`, "other")).status, 403, "the author is a name: the owner is who edits");
 
-    const renamed = await call(app, "PATCH", `/buckets/${own.id}?author=caio%40moljud.test`, "admin");
-    assert.equal(((await renamed.json()) as Bucket).author_email, "caio@moljud.test");
-    const kept = await call(app, "PATCH", `/buckets/${own.id}?title=Another%20R%C3%A9sum%C3%A9`, "staff");
-    assert.equal(((await kept.json()) as Bucket).author_email, "caio@moljud.test", "an edit of something else keeps the author");
-    const back = await call(app, "PATCH", `/buckets/${own.id}?author=`, "staff");
-    assert.equal(((await back.json()) as Bucket).author_email, "bia@moljud.test", "empty gives it back to the owner");
+    const renamed = await call(app, "PATCH", `/buckets/${own.id}?author=caio%40example.test`, "manager");
+    assert.equal(((await renamed.json()) as Bucket).author_email, "caio@example.test");
+    const kept = await call(app, "PATCH", `/buckets/${own.id}?title=Another%20R%C3%A9sum%C3%A9`, "editor");
+    assert.equal(((await kept.json()) as Bucket).author_email, "caio@example.test", "an edit of something else keeps the author");
+    const back = await call(app, "PATCH", `/buckets/${own.id}?author=`, "editor");
+    assert.equal(((await back.json()) as Bucket).author_email, "bia@example.test", "empty gives it back to the owner");
 
-    assert.equal((await get<Page<Bucket>>(app, "/buckets?author=caio%40moljud.test")).items.map((item) => item.title), ["Article by Caio"]);
-    assert.equal((await get<Page<Bucket>>(app, "/buckets?author=me&visibility=public", "staff")).items.map((item) => item.title), ["Another Résumé"]);
+    assert.equal((await get<Page<Bucket>>(app, "/buckets?author=caio%40example.test")).items.map((item) => item.title), ["Article by Caio"]);
+    assert.equal((await get<Page<Bucket>>(app, "/buckets?author=me&visibility=public", "editor")).items.map((item) => item.title), ["Another Résumé"]);
   });
 
   test("the date of creation can be said", chancela, async (app) => {
-    const old = await create(app, "staff", "title=Old&visibility=public&created_at=2020-05-10");
+    const old = await create(app, "editor", "title=Old&visibility=public&created_at=2020-05-10");
     assert.equal(old.created_at, "2020-05-10T00:00:00.000Z");
-    const recent = await create(app, "staff", "title=Recent&visibility=public");
+    const recent = await create(app, "editor", "title=Recent&visibility=public");
     assert.equal((await get<Page<Bucket>>(app, "/buckets?sort=created_at&order=asc")).items.map((item) => item.title), ["Old", "Recent"]);
     assert.equal((await get<Page<Bucket>>(app, "/buckets?created_to=2021-01-01")).items.map((item) => item.title), ["Old"]);
 
-    const moved = await call(app, "PATCH", `/buckets/${recent.id}?created_at=2019-01-02T12%3A00%3A00Z`, "staff");
+    const moved = await call(app, "PATCH", `/buckets/${recent.id}?created_at=2019-01-02T12%3A00%3A00Z`, "editor");
     assert.equal(((await moved.json()) as Bucket).created_at, "2019-01-02T12:00:00.000Z");
     assert.equal((await get<Page<Bucket>>(app, "/buckets?sort=created_at&order=asc")).items.map((item) => item.title), ["Recent", "Old"]);
-    const untouched = await call(app, "PATCH", `/buckets/${recent.id}?title=Recent%202`, "staff");
+    const untouched = await call(app, "PATCH", `/buckets/${recent.id}?title=Recent%202`, "editor");
     assert.equal(((await untouched.json()) as Bucket).created_at, "2019-01-02T12:00:00.000Z", "an edit of something else keeps the date");
-    assert.equal(await error(await call(app, "POST", "/buckets?title=X&created_at=yesterday", "staff")), "invalid_param");
+    assert.equal(await error(await call(app, "POST", "/buckets?title=X&created_at=yesterday", "editor")), "invalid_param");
   });
 
   test("a bucket may belong to a git vault, which only the team sees", chancela, async (app) => {
-    const synced = await create(app, "staff", "title=From%20Vault&visibility=public&slug=from-vault&vault=Moljud%2FBlog");
-    assert.equal(synced.vault, "moljud/blog");
-    const manual = await create(app, "staff", "title=From%20Panel&visibility=public");
+    const synced = await create(app, "editor", "title=From%20Vault&visibility=public&slug=from-vault&vault=Team%2FBlog");
+    assert.equal(synced.vault, "team/blog");
+    const manual = await create(app, "editor", "title=From%20Panel&visibility=public");
     assert.equal(manual.vault, null);
-    await upload(app, "staff", synced.id, "index.html", "<p>hi</p>");
+    await upload(app, "editor", synced.id, "index.html", "<p>hi</p>");
 
-    const mine = await get<Page<Bucket>>(app, "/buckets?vault=moljud%2Fblog&include=files", "other");
-    assert.equal(mine.items.map((item) => [item.slug, item.vault, item.files?.length]), [["from-vault", "moljud/blog", 1]]);
-    assert.equal((await get<Page<Bucket>>(app, "/buckets?vault=other%2Frepo", "staff")).total, 0);
+    const mine = await get<Page<Bucket>>(app, "/buckets?vault=team%2Fblog&include=files", "other");
+    assert.equal(mine.items.map((item) => [item.slug, item.vault, item.files?.length]), [["from-vault", "team/blog", 1]]);
+    assert.equal((await get<Page<Bucket>>(app, "/buckets?vault=other%2Frepo", "editor")).total, 0);
 
     for (const who of [undefined, "visitor", "approver"]) {
       assert.equal((await get<Bucket>(app, `/buckets/${synced.id}`, who)).vault, null, `${who} does not learn the name of the repository`);
-      assert.equal((await get<Page<Bucket>>(app, "/buckets?vault=moljud%2Fblog", who)).total, 0, `${who} cannot search by it`);
+      assert.equal((await get<Page<Bucket>>(app, "/buckets?vault=team%2Fblog", who)).total, 0, `${who} cannot search by it`);
     }
 
-    // Marking a bucket that exists lets a vault replace its files: only an administrator does it.
-    assert.equal(await error(await call(app, "PATCH", `/buckets/${manual.id}?vault=moljud%2Fblog`, "staff")), "forbidden");
-    assert.equal(((await (await call(app, "PATCH", `/buckets/${manual.id}?vault=moljud%2Fblog`, "admin")).json()) as Bucket).vault, "moljud/blog");
-    assert.equal(((await (await call(app, "PATCH", `/buckets/${manual.id}?title=Another`, "staff")).json()) as Bucket).vault, "moljud/blog", "an edit of something else keeps it");
-    assert.equal(((await (await call(app, "PATCH", `/buckets/${manual.id}?vault=`, "staff")).json()) as Bucket).vault, null, "its owner may take it out");
-    assert.equal(await error(await call(app, "POST", "/buckets?title=X&vault=with%20space", "staff")), "invalid_param");
+    // Marking a bucket that exists lets a vault replace its files: only a manager does it.
+    assert.equal(await error(await call(app, "PATCH", `/buckets/${manual.id}?vault=team%2Fblog`, "editor")), "forbidden");
+    assert.equal(((await (await call(app, "PATCH", `/buckets/${manual.id}?vault=team%2Fblog`, "manager")).json()) as Bucket).vault, "team/blog");
+    assert.equal(((await (await call(app, "PATCH", `/buckets/${manual.id}?title=Another`, "editor")).json()) as Bucket).vault, "team/blog", "an edit of something else keeps it");
+    assert.equal(((await (await call(app, "PATCH", `/buckets/${manual.id}?vault=`, "editor")).json()) as Bucket).vault, null, "its owner may take it out");
+    assert.equal(await error(await call(app, "POST", "/buckets?title=X&vault=with%20space", "editor")), "invalid_param");
   });
 
   test("the first files come along for many buckets at once", chancela, async (app) => {
-    for (let n = 1; n <= 100; n++) await create(app, "staff", `title=Bucket%20${n}&slug=bucket-${n}&vault=moljud%2Fblog`);
-    await upload(app, "staff", "bucket-100", "a.txt", "a");
-    const page = await get<Page<Bucket>>(app, "/buckets?vault=moljud%2Fblog&include=files&files_page_size=100&page_size=100", "staff");
+    for (let n = 1; n <= 100; n++) await create(app, "editor", `title=Bucket%20${n}&slug=bucket-${n}&vault=team%2Fblog`);
+    await upload(app, "editor", "bucket-100", "a.txt", "a");
+    const page = await get<Page<Bucket>>(app, "/buckets?vault=team%2Fblog&include=files&files_page_size=100&page_size=100", "editor");
     assert.equal([page.items.length, page.total], [100, 100]);
     assert.equal(page.items.find((item) => item.slug === "bucket-100")?.files?.map((file) => file.path), ["a.txt"]);
     assert.equal(page.items.find((item) => item.slug === "bucket-1")?.files, []);
   });
 
   test("removing a bucket removes its files for good", chancela, async (app) => {
-    const bucket = await create(app, "staff", "title=Temporary%20Caf%C3%A9&visibility=public");
-    await upload(app, "staff", bucket.id, "a.txt", "a");
-    await upload(app, "staff", bucket.id, "sub/b.txt", "b");
-    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}`, "staff")).status, 200);
+    const bucket = await create(app, "editor", "title=Temporary%20Caf%C3%A9&visibility=public");
+    await upload(app, "editor", bucket.id, "a.txt", "a");
+    await upload(app, "editor", bucket.id, "sub/b.txt", "b");
+    assert.equal((await call(app, "DELETE", `/buckets/${bucket.id}`, "editor")).status, 200);
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}`)).status, 404);
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}/files/a.txt`)).status, 404);
     await app.runCron("2030-01-01T00:00:00Z");
     // A bucket created later with the same title starts empty.
-    const again = await create(app, "staff", "title=Temporary%20Caf%C3%A9&visibility=public");
+    const again = await create(app, "editor", "title=Temporary%20Caf%C3%A9&visibility=public");
     assert.equal(again.slug, "temporary-cafe");
     assert.equal(again.files_total, 0);
   });
 
   test("the panel signs in with the cookie, and forged requests are refused", chancela, async (app) => {
-    const me = await (await app.fetch("/api/v1/me", { headers: browser("staff") })).json();
+    const me = await (await app.fetch("/api/v1/me", { headers: browser("editor") })).json();
     assert.equal(me, {
-      authenticated: true, email: "bia@moljud.test", role: "funcionario",
+      authenticated: true, email: "bia@example.test",
       can: { create: true, manage_tags: false, see_all: false }, login_configured: true, profile_url: "https://chancela.test/me",
     });
 
-    const cookieOnly = { Cookie: `chancela_app_session=${session("staff")}` };
+    const cookieOnly = { Cookie: `chancela_app_session=${session("editor")}` };
     assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: cookieOnly })), "csrf");
-    assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: { ...browser("staff"), Origin: "https://evil.test" } })), "csrf");
-    assert.equal((await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: browser("staff") })).status, 201);
+    assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: { ...browser("editor"), Origin: "https://evil.test" } })), "csrf");
+    assert.equal((await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: browser("editor") })).status, 201);
     assert.equal((await ((await app.fetch("/api/v1/buckets", { headers: cookieOnly })).json() as Promise<Page<Bucket>>)).total, 1, "reading needs no extra header");
 
     const stale = { Cookie: "chancela_app_session=expired_0123456789abcdefgh", "X-Vault-Request": "1" };
@@ -500,7 +531,7 @@ export default function ({ test, assert }: Tests) {
   });
 
   test("a token that opens nothing is refused", chancela, async (app) => {
-    for (const bad of ["Bearer cht_unknown_0123456789abcdef", "Bearer chk_0123456789abcdefghijklmn", "Basic abc", `Bearer ${session("staff")}`]) {
+    for (const bad of ["Bearer cht_unknown_0123456789abcdef", "Bearer chk_0123456789abcdefghijklmn", "Basic abc", `Bearer ${session("editor")}`]) {
       const response = await app.fetch("/api/v1/buckets", { headers: { Authorization: bad } });
       assert.equal(response.status, 401, bad);
       assert.equal(await error(response), "invalid_token");
@@ -518,14 +549,14 @@ export default function ({ test, assert }: Tests) {
     const returning = await app.fetch(`/b/my-bucket?x=1&research_login=${state}&chancela_code=${CODE}`, { headers: { Cookie: `research_login=${state}` } });
     assert.equal(returning.status, 302);
     assert(returning.headers.get("Location")!.endsWith("/b/my-bucket?x=1"), "the address is cleaned of the code");
-    assert(returning.headers.get("Set-Cookie")!.includes(`chancela_app_session=${session("staff")}`));
+    assert(returning.headers.get("Set-Cookie")!.includes(`chancela_app_session=${session("editor")}`));
 
     const forged = await app.fetch(`/?research_login=${state}&chancela_code=${CODE}`);
     assert.equal(forged.status, 302);
     assert(!(forged.headers.get("Set-Cookie") ?? "").includes("chancela_app_session=sess"), "a code is refused in a browser that did not ask for it");
 
     assert.equal(new URL((await app.fetch("/signin?return=https://evil.test/")).headers.get("Location")!).searchParams.get("return")!.startsWith("http://"), true);
-    const out = await app.fetch("/signout", { headers: { Cookie: `chancela_app_session=${session("staff")}` } });
+    const out = await app.fetch("/signout", { headers: { Cookie: `chancela_app_session=${session("editor")}` } });
     assert(out.headers.get("Set-Cookie")!.startsWith("chancela_app_session=;"));
   });
 
@@ -545,7 +576,7 @@ export default function ({ test, assert }: Tests) {
 
     const mine = await get<Page<Search>>(app, "/searches", "visitor");
     assert.equal(mine.items.map((item) => item.name), ["recent TECHNOLOGY", "Results"], "names sort without regard to case");
-    assert.equal((await get<Page<Search>>(app, "/searches", "staff")).total, 0, "nobody sees the searches of someone else");
+    assert.equal((await get<Page<Search>>(app, "/searches", "editor")).total, 0, "nobody sees the searches of someone else");
     assert.equal(await error(await call(app, "GET", "/searches")), "unauthorized");
     assert.equal(await error(await app.fetch("/api/v1/searches?name=X", { method: "POST", headers: { Cookie: browser("visitor").Cookie } })), "csrf");
 
@@ -554,7 +585,7 @@ export default function ({ test, assert }: Tests) {
     assert.equal(await error(await call(app, "POST", "/searches?name=X&visibility=secret", "visitor")), "invalid_param", "refuses what the search itself refuses");
     assert.equal(await error(await call(app, "POST", "/searches?name=X&sort=nothing", "visitor")), "invalid_param");
 
-    assert.equal((await call(app, "DELETE", `/searches/${search.id}`, "staff")).status, 404);
+    assert.equal((await call(app, "DELETE", `/searches/${search.id}`, "editor")).status, 404);
     assert.equal((await call(app, "DELETE", `/searches/${search.id}`, "visitor")).status, 200);
     assert.equal((await call(app, "DELETE", `/searches/${search.id}`, "visitor")).status, 404);
     assert.equal((await get<Page<Search>>(app, "/searches", "visitor")).total, 1);
@@ -577,9 +608,9 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await app.fetch("/api/v1/buckets")).status, 200);
     assert.equal((await app.fetch("/api/v1/tags")).status, 200);
     assert.equal(((await (await app.fetch("/api/v1/me")).json()) as { login_configured: boolean }).login_configured, false);
-    assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: as("staff") })), "auth_unavailable");
-    assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: browser("staff") })), "auth_unavailable");
-    assert.equal((await app.fetch("/api/v1/buckets", { headers: browser("staff") })).status, 200, "a browser with an old cookie still reads");
+    assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: as("editor") })), "auth_unavailable");
+    assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: browser("editor") })), "auth_unavailable");
+    assert.equal((await app.fetch("/api/v1/buckets", { headers: browser("editor") })).status, 200, "a browser with an old cookie still reads");
     const login = await app.fetch("/signin");
     assert.equal(login.status, 503);
     const text = await login.text();
@@ -587,7 +618,7 @@ export default function ({ test, assert }: Tests) {
   });
 
   test("a refused credential is a setup problem, not the person's", { ...chancela, secrets: { CHANCELA_URL: "https://chancela.test", CHANCELA_API_KEY: "chk_wrongwrongwrongwrongwrong" } }, async (app) => {
-    assert.equal(await error(await app.fetch("/api/v1/buckets", { headers: as("staff") })), "auth_unavailable");
+    assert.equal(await error(await app.fetch("/api/v1/buckets", { headers: as("editor") })), "auth_unavailable");
     assert.equal((await app.fetch("/signin")).status, 503);
   });
 }

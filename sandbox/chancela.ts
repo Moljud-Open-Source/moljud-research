@@ -1,10 +1,11 @@
 import type { Http } from "../deps/http.ts";
 import type { Secrets } from "../deps/secrets.ts";
+import type { Person } from "./permissions.ts";
 
 // The only file that talks to Chancela, the organization's user directory.
 // The research keeps no accounts, passwords or sessions of its own: it asks
-// Chancela who is behind a cookie or a personal API token, and reads one prop
-// of that person, `role`.
+// Chancela who is behind a cookie or a personal API token, and gets that
+// person's props. What the props allow is decided in permissions.ts.
 //
 // Two secrets configure it (see docs/chancela.md):
 //   CHANCELA_URL      the address of the Chancela installation
@@ -30,10 +31,6 @@ export class ChancelaError extends Error {
     this.trouble = trouble;
   }
 }
-
-/** The roles of the `role` prop. Anything else, or nothing, counts as `visitante`. */
-export const ROLES = ["administrador", "funcionario", "aprovador", "visitante"] as const;
-export type Role = (typeof ROLES)[number];
 
 /** The address of Chancela (no trailing slash), or null while it is not configured. Never throws. */
 export function chancelaUrl(ctx: Ctx): string | null {
@@ -96,11 +93,6 @@ export function configProblems(ctx: Ctx): string[] {
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
-function roleOf(props: unknown): Role {
-  const role = typeof props === "object" && props !== null ? (props as Record<string, unknown>).role : null;
-  return (ROLES as readonly unknown[]).includes(role) ? (role as Role) : "visitante";
-}
-
 async function ask(ctx: Ctx, route: string, body: unknown): Promise<Record<string, unknown>> {
   const base = chancelaUrl(ctx);
   const key = credential(ctx);
@@ -133,7 +125,7 @@ async function ask(ctx: Ctx, route: string, body: unknown): Promise<Record<strin
  * - `next` is the address to send the browser to (Chancela's sign-in), or null;
  * - `setCookie` comes when a one-time code was traded for this app's own token.
  */
-export type Session = { email: string | null; role: Role; next: string | null; setCookie: string | null };
+export type Session = { email: string | null; props: unknown; next: string | null; setCookie: string | null };
 
 /**
  * The whole sign-in, in one call (docs/signin.md in Chancela). `token` is this app's
@@ -143,12 +135,12 @@ export async function resolveSession(ctx: Ctx, token: string | null, returnUrl: 
   const answer = await ask(ctx, "sessions/resolve", { token, return_url: returnUrl });
   const email = answer.valid === true ? text(answer.email) : null;
   if (answer.valid === true && !email) throw new ChancelaError("UNAVAILABLE", "answer without e-mail");
-  return { email: email?.toLowerCase() ?? null, role: roleOf(answer.props), next: text(answer.next), setCookie: text(answer.set_cookie) };
+  return { email: email?.toLowerCase() ?? null, props: answer.props ?? {}, next: text(answer.next), setCookie: text(answer.set_cookie) };
 }
 
 /** Who holds a personal API token (cht_…) made for this app, or null when it opens nothing. */
-export async function resolveToken(ctx: Ctx, token: string): Promise<{ email: string; role: Role } | null> {
+export async function resolveToken(ctx: Ctx, token: string): Promise<Person | null> {
   const answer = await ask(ctx, "tokens/resolve", { token });
   const email = answer.valid === true ? text(answer.email) : null;
-  return email ? { email: email.toLowerCase(), role: roleOf(answer.props) } : null;
+  return email ? { email: email.toLowerCase(), props: answer.props ?? {} } : null;
 }
