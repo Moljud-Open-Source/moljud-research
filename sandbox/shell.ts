@@ -119,7 +119,7 @@ function notice(origin: string, problem: string): Response {
 <p>${escapeHtml(problem)}</p>
 <p>Public buckets can still be read. To enable sign-in, whoever publishes ${escapeHtml(label.name)} needs to finish setting up Chancela:</p>
 <ol>
-<li>register ${escapeHtml(label.name)} as an app in Chancela, with read access to the <code>role</code> prop and personal API tokens turned on;</li>
+<li>register ${escapeHtml(label.name)} as an app in Chancela, with personal API tokens turned on (no power is needed: it sends its own schema, with the props <code>readAll</code> and <code>writeAll</code>);</li>
 <li>under <em>Sites of this app</em>, add the address <code>${escapeHtml(origin)}</code>;</li>
 <li>set the secrets <code>CHANCELA_URL</code> and <code>CHANCELA_API_KEY</code> on the Worker.</li>
 </ol>

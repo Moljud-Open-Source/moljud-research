@@ -15,7 +15,9 @@ const logo = (size = "") => h("img", { class: `mark ${size}`.trim(), src: LABEL.
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 /** Who is using the panel, as /api/v1/me says. */
-let me = { authenticated: false, email: null, role: null, can: { create: false, manage_tags: false, see_all: false } };
+let me = { authenticated: false, email: null, admin: false, can: { create: false, manage_tags: false, see_all: false } };
+/** What the person may do here, in a word, from what the server reported. */
+const accessLabel = () => me.admin ? "administrator" : me.can.create ? "writes everything" : me.can.see_all ? "reads everything" : "public content";
 
 /** The searches the person saved, as /api/v1/searches lists them. */
 let searches = [];
@@ -213,7 +215,7 @@ function headerBar(home) {
       me.can.manage_tags && link("/tags", { class: location.pathname === "/tags" ? "current" : "" }, "Tags"),
       me.can.create && link("/new", { class: "button small" }, "New bucket"),
       me.authenticated
-        ? h("span", { class: "who" }, h("span", { class: "email", title: `Role: ${me.role}` }, me.email), h("a", { href: "/signout" }, "Sign out"))
+        ? h("span", { class: "who" }, h("span", { class: "email", title: `Access: ${accessLabel()}` }, me.email), h("a", { href: "/signout" }, "Sign out"))
         : h("a", { href: loginHref(), class: "button small quiet" }, "Sign in"),
     ),
   );
@@ -240,7 +242,7 @@ function searchesMenu() {
 function footerBar() {
   return h("footer", { class: "bottom" },
     LABEL.footer && h("span", null, LABEL.footer),
-    me.authenticated ? `Signed in as ${me.email} (${me.role}).` : "You are seeing public content only.",
+    me.authenticated ? `Signed in as ${me.email} (${accessLabel()}).` : "You are seeing public content only.",
     me.profile_url && h("a", { href: me.profile_url, target: "_blank", rel: "noopener" }, "API tokens in Chancela"),
   );
 }
@@ -738,7 +740,7 @@ function uploader(bucket, onDone) {
 // --------------------------------------------------------- create and edit
 
 async function formView(slug) {
-  if (!me.can.create) return needsRole(slug ? "Edit bucket" : "New bucket", "Only staff and administrators create and edit buckets.");
+  if (!me.can.create) return needsRole(slug ? "Edit bucket" : "New bucket", "Creating and editing buckets needs writeAll in Chancela, or being an administrator there.");
   const [bucket, catalog] = await Promise.all([slug ? api("GET", `/buckets/${encodeURIComponent(slug)}`) : null, all("/tags", { sort: "name" })]);
   if (bucket && !bucket.can_edit) return messageView("Edit bucket", "You can only edit your own buckets.");
   document.title = `${bucket ? `Edit ${bucket.title}` : "New bucket"} · ${LABEL.name}`;

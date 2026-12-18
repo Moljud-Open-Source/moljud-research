@@ -8,7 +8,7 @@ This file is the project's: `npm run update` never touches it.
 
 **Moljud Research** (repository `Moljud-Open-Source/moljud-research`): a server that keeps buckets (folders with any files) classified by tags, with a search API under `/api/v1` and a panel. Sign-in is done by [Chancela](https://github.com/Moljud-Open-Source/Chancela). `README.md` is the guide for people and the API reference; `docs/chancela.md` is the setup of the sign-in.
 
-Everything is in English: code, comments, the panel, the API messages and the docs. Keep it so. The one exception is the values of the `role` prop (`administrador`, `funcionario`, `aprovador`, `visitante`): they are data stored in Chancela, so they stay as they are.
+Everything is in English: code, comments, the panel, the API messages and the docs. Keep it so. Permissions come from Chancela: whether the person administers it, and this app's two props `readAll` and `writeAll`, defined by `SCHEMA` in `sandbox/chancela.ts` and sent to Chancela by the app itself.
 
 The Worker, the database and the R2 bucket are named `research` (`package.json` → `name`, which `wrangler.jsonc` follows). Do not rename them: a new name publishes a new, empty app.
 

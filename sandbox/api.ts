@@ -1,7 +1,7 @@
 import type { Database, SqlParam } from "../deps/databases.ts";
 import type { Files } from "../deps/files.ts";
 import type { Server } from "../deps/server.ts";
-import { canCreate, canEdit, identify, isAdmin, requireUser, type Identity, type User } from "./auth.ts";
+import { canCreate, canEdit, identify, isAdmin, requireUser, seesAll, type Identity, type User } from "./auth.ts";
 import { chancelaUrl, configProblems, ownOrigin, type Ctx } from "./chancela.ts";
 import { bucketColumns, bucketJson, fileColumns, fileJson, searchJson, tagJson, tagVisible, visible, type BucketRow, type FileRow, type SearchRow, type TagRow } from "./db.ts";
 import { cleanPath, contentType, imageKey, imageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, serveHeaders, sha256, storageKey } from "./files.ts";
@@ -118,8 +118,8 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
     return json({
       authenticated: user !== null,
       email: user?.email ?? null,
-      role: user?.role ?? null,
-      can: { create: canCreate(user), manage_tags: isAdmin(user), see_all: isAdmin(user) },
+      admin: user?.access.admin ?? false,
+      can: { create: canCreate(user), manage_tags: isAdmin(user), see_all: seesAll(user) },
       login_configured: configProblems(ctx).length === 0,
       profile_url: user && base ? `${base}/me` : null,
     });
@@ -162,7 +162,7 @@ export function registerApi(server: Server, db: Database, files: Files, ctx: Ctx
 
   route("POST", "/buckets", async (call) => {
     const user = call.person();
-    if (!canCreate(user)) throw new ApiError(403, "forbidden", "Your role does not allow creating buckets.");
+    if (!canCreate(user)) throw new ApiError(403, "forbidden", "Creating buckets needs writeAll in Chancela, or being an administrator there.");
     const title = titleOf(call.q.get("title") ?? "");
     const description = descriptionOf(call.q.get("description") ?? "");
     const visibility = visibilityOf(call.q.get("visibility") ?? "private");
@@ -564,8 +564,8 @@ function bucketSearch(q: URLSearchParams, user: User | null): { condition: strin
 
   const vault = q.get("vault")?.trim().toLowerCase();
   if (vault) {
-    // The vaults exist only for the team, like the private tags: for anyone else no bucket has one.
-    if (canCreate(user)) {
+    // The vaults exist only for who sees all, like the private tags: for anyone else no bucket has one.
+    if (seesAll(user)) {
       where.push("b.vault = ?");
       args.push(vault);
     } else where.push("0 = 1");

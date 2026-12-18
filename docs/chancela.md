@@ -4,15 +4,16 @@ Moljud Research keeps no users, passwords or sessions of its own: whoever signs 
 
 **Without this setup Moljud Research already works for public reading.** What depends on it is signing in, creating and editing buckets, and using API tokens.
 
-Each person's role comes from the `role` prop in Chancela:
+What each person may do comes from Chancela: whether they are an **administrator of Chancela**, and this app's two props, **`readAll`** and **`writeAll`**:
 
-| `role` | May |
+| In Chancela | May |
 |---|---|
-| not signed in, `visitante` or `aprovador` | Read and search public buckets |
-| `funcionario` | The above, create buckets and edit their own |
-| `administrador` | See, create and edit any bucket; maintain the tag catalog |
+| not signed in, or neither prop | Read and search public buckets |
+| `readAll` | The above, and see every bucket and tag, private ones included |
+| `writeAll` | The above, create buckets and edit any of them |
+| administrator of Chancela | Everything, and maintain the tag catalog |
 
-The role values are written exactly like this, in Portuguese, because they are the values stored in the `role` prop of the Moljud Chancela installation. Anything else, or no `role` at all, counts as `visitante`. `role: administrador` has nothing to do with being an administrator of Chancela's panel. Moljud Research only reads the prop, never writes it.
+The props belong to this app: Moljud Research sends its schema to Chancela by itself (`PUT /api/v1/schema`, the first time it asks about someone), and from then on `readAll` and `writeAll` appear under this app on each user's page in Chancela's panel, where an administrator ticks them. A prop counts only with the boolean `true`. Nothing else is read, and the props of other apps do not exist for this one.
 
 ## The environment variables
 
@@ -48,9 +49,10 @@ The panel shows the **credential** (`chk_…`) only once: copy it and keep it so
 On the app's page, in Chancela:
 
 - **Sites of this app:** the address of Moljud Research, only the origin, no path (`https://research.YOUR-ACCOUNT.workers.dev`). Register every address it is opened at. To run it on your computer with `npm run dev`, also register `http://localhost:3000`.
-- **Permissions per prop:** tick **read** on `role`. No write.
 - **Allow personal API tokens for this app:** tick it. This is how the blog, scripts and AI agents use the API.
-- **Extra powers** (list, create, deactivate and remove users): none.
+- **Powers** (list, create, deactivate, remove users, write its props): none. Moljud Research only reads.
+
+The props `readAll` and `writeAll` appear in Chancela after step 4, once Moljud Research has been opened with the secrets set: it sends its own schema. Then, in **Users**, tick them for each person. Administrators of Chancela need nothing ticked.
 
 ### 4. Set the variables on the Worker
 
@@ -75,11 +77,11 @@ Open Moljud Research in a private window and click **Sign in**. What should happ
 1. you are taken to Chancela and sign in with the Google account;
 2. you come back to the same page of Moljud Research, with your e-mail at the top;
 3. the address is clean, without `chancela_code`;
-4. if your `role` is `funcionario` or `administrador`, **New bucket** appears.
+4. if you have `writeAll` or administer Chancela, **New bucket** appears.
 
 ## API tokens
 
-Each person creates their own in their Chancela profile (`/me`), for the Moljud Research app. The token (`cht_…`) goes in the header `Authorization: Bearer cht_…` and is worth what the owner's `role` is worth. When you are signed in, the footer of Moljud Research links to that page.
+Each person creates their own in their Chancela profile (`/me`), for the Moljud Research app. The token (`cht_…`) goes in the header `Authorization: Bearer cht_…` and is worth what its owner may do. When you are signed in, the footer of Moljud Research links to that page.
 
 ## One Worker calling another
 
@@ -93,7 +95,7 @@ That is why the Worker is published with the `global_fetch_strictly_public` flag
 ## Signing out and taking access away
 
 - **Sign out:** the **Sign out** link ends access to Moljud Research in this browser. The session in Chancela stays open: on a shared computer, sign out there too.
-- **Take someone's access away:** deactivate the person in Chancela, or change their `role`. It applies on the next request: Moljud Research asks Chancela every time.
+- **Take someone's access away:** deactivate the person in Chancela, or untick their props under this app. It applies on the next request: Moljud Research asks Chancela every time.
 - **Change the credential:** with **Rotate credential**, in Chancela. The old one stops working at once; redo step 4 with the new one.
 
 ## When something does not work
@@ -103,7 +105,7 @@ That is why the Worker is published with the `global_fetch_strictly_public` flag
 | **Sign-in is not available**, with "Not configured yet: …" | The variable named does not exist on the Worker, or the value is not in the expected form (`CHANCELA_URL` without `https://`, a `CHANCELA_API_KEY` that does not start with `chk_`) | Step 4 |
 | **Sign-in is not available**, with "Chancela refused this app" | The credential is wrong, was rotated or revoked; or the address of Moljud Research is not among the **Sites of this app** | Steps 3 and 4 |
 | **Sign-in is not available**, with "Chancela did not answer" | Chancela is down, or Moljud Research cannot reach it | Open Chancela's address. If it opens and Moljud Research cannot talk to it, see [One Worker calling another](#one-worker-calling-another) |
-| I signed in, but I do not see **New bucket** | Your `role` is `visitante` or `aprovador`, or the app has no read access to the `role` prop | Step 3, or ask for your role to be changed |
+| I signed in, but I do not see **New bucket** | `writeAll` is not ticked for you under this app, and you do not administer Chancela | Ask a Chancela administrator to tick it |
 | The API answers `401 invalid_token` | The token expired, was revoked, belongs to another app, or personal tokens are off for Moljud Research | Step 3; create another token in your Chancela profile |
 | The API answers `503 auth_unavailable` | Moljud Research could not ask Chancela | The first three rows of this table |
 | A Chancela page: "Too many sign-ins in a short time" | The browser is refusing cookies | Allow cookies for the address of Moljud Research |

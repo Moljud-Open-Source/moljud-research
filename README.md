@@ -30,11 +30,12 @@ Without Chancela's secrets Moljud Research runs and serves public reading; to si
 
 | Who | May |
 |---|---|
-| Not signed in, or `role` = `visitante` or `aprovador` | Read and search public buckets. Anyone signed in, with any `role`, may also save their searches |
-| `role` = `funcionario` | The above, create buckets and edit their own |
-| `role` = `administrador` | See, edit and create any bucket; add and remove tags from the catalog, and say whether each one is public or private |
+| Not signed in, or signed in with neither prop | Read and search public buckets. Anyone signed in may also save their searches |
+| `readAll` | The above, and see every bucket and every tag, the private ones and the vaults included |
+| `writeAll` | The above, create buckets and edit any of them |
+| An administrator of Chancela | Everything, and also add and remove tags from the catalog, say whether each one is public or private, and name an author other than themselves |
 
-The `role` values are the ones stored in the user directory (Chancela), so they are written as Moljud's installation stores them: `administrador` (administrator), `funcionario` (staff), `aprovador` (approver) and `visitante` (visitor). "The team" below means `funcionario` and `administrador`.
+`readAll` and `writeAll` are this app's two props in Chancela: Moljud Research defines them there by itself (it sends its schema the first time it asks Chancela about someone), and a Chancela administrator ticks them per user, under this app. Being an administrator of Chancela is what makes someone an administrator here. "Who sees all" below means `readAll`, `writeAll` and administrators.
 
 Every listing and search is filtered on the server. A private bucket of someone else answers `404`, as if it did not exist.
 
@@ -62,7 +63,7 @@ Base: `/api/v1`. **Everything goes in the URL**, as part of the path or as a que
 curl "https://YOUR-RESEARCH/api/v1/buckets?tag=blog" -H "Authorization: Bearer $RESEARCH_TOKEN"
 ```
 
-The token is a personal Chancela token (`cht_…`), created in each person's profile, and is worth the owner's `role`. Without a credential, the API answers only what is public. The panel, in the browser, uses the session cookie; that is why every write made with a cookie requires the header `X-Vault-Request: 1` (protection against CSRF). With a token this header is not needed.
+The token is a personal Chancela token (`cht_…`), created in each person's profile, and is worth what its owner may do. Without a credential, the API answers only what is public. The panel, in the browser, uses the session cookie; that is why every write made with a cookie requires the header `X-Vault-Request: 1` (protection against CSRF). With a token this header is not needed.
 
 The API does not answer CORS: the blog calls it from its own server. Images of public buckets work directly in an `<img src="…">` on any site.
 
@@ -84,9 +85,9 @@ The API does not answer CORS: the blog calls it from its own server. Images of p
 | `PUT /buckets/:id/files/*path` | Uploads the file (body = bytes, type in `Content-Type`). Up to 50 MB. Replaces it if it exists |
 | `DELETE /buckets/:id/files/*path` | Removes the file |
 | `GET /tags` | The catalog of tags the caller may see, each with `name`, `visibility` and `buckets` (the count of buckets visible to the caller); filters `q` and `visibility` |
-| `POST /tags/:name` | Adds the tag (`administrador` only). `visibility`: `public` (default) or `private`. If the tag exists, nothing changes |
-| `PATCH /tags/:name` | Changes the tag's `visibility` (`administrador` only) |
-| `DELETE /tags/:name` | Removes the tag (`administrador` only) and takes it off every bucket |
+| `POST /tags/:name` | Adds the tag (administrators only). `visibility`: `public` (default) or `private`. If the tag exists, nothing changes |
+| `PATCH /tags/:name` | Changes the tag's `visibility` (administrators only) |
+| `DELETE /tags/:name` | Removes the tag (administrators only) and takes it off every bucket |
 | `GET /searches` | The caller's saved searches (requires a credential). Each has `id`, `name`, `query` (the filters, ready for `GET /buckets?…`) and `url` (the search in the panel) |
 | `POST /searches` | Saves a search: `name` (required, up to 60) and the filters of `GET /buckets`, plus `sort` and `order`. With a name the person already used, it replaces that search (`200`); otherwise it creates one (`201`). Up to 50 per person |
 | `DELETE /searches/:id` | Removes a saved search |

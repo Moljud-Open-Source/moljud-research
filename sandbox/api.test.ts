@@ -1,14 +1,16 @@
 import type { App, TestOptions, Tests } from "../deps/testing.ts";
 
-// A made-up Chancela: who holds each token and each session cookie.
-const PEOPLE: Record<string, { email: string; role?: string }> = {
-  admin: { email: "ana@moljud.test", role: "administrador" },
-  staff: { email: "bia@moljud.test", role: "funcionario" },
-  other: { email: "caio@moljud.test", role: "funcionario" },
-  approver: { email: "davi@moljud.test", role: "aprovador" },
-  visitor: { email: "eva@moljud.test", role: "visitante" },
+// A made-up Chancela: who holds each token and each session cookie, whether they administer
+// Chancela, and this app's props for them.
+const PEOPLE: Record<string, { email: string; admin?: boolean; props?: Record<string, unknown> }> = {
+  admin: { email: "ana@moljud.test", admin: true },
+  staff: { email: "bia@moljud.test", props: { writeAll: true } },
+  other: { email: "caio@moljud.test", props: { writeAll: true, readAll: true } },
+  approver: { email: "davi@moljud.test", props: { readAll: true } },
+  visitor: { email: "eva@moljud.test", props: { readAll: false, writeAll: false, role: "administrador", "research.readAll": true } },
   norole: { email: "fabio@moljud.test" },
 };
+let schemasSent: unknown[] = [];
 const token = (who: string) => `cht_${who}_0123456789abcdef`;
 const session = (who: string) => `sess_${who}_0123456789abcdef`;
 const CODE = "code_0123456789abcdefghij";
@@ -20,15 +22,19 @@ const chancela: TestOptions = {
   http: async (request) => {
     chancelaCalls++;
     if (request.headers.get("Authorization") !== "Bearer chk_0123456789abcdefghijklmn") return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
-    const body = (await request.json()) as { token?: string | null; return_url?: string };
+    const body = (await request.json()) as { token?: string | null; return_url?: string; properties?: Record<string, unknown> };
+    if (request.url === "https://chancela.test/api/v1/schema" && request.method === "PUT") {
+      schemasSent.push(body);
+      return Response.json({ ok: true, keys: Object.keys(body.properties ?? {}).length, created: [], updated: [], unchanged: [], removed: [], dropped: 0 });
+    }
     const who = Object.keys(PEOPLE).find((name) => body.token === token(name) || body.token === session(name));
-    const person = who ? { valid: true, email: PEOPLE[who]!.email, expires_at: 1, props: PEOPLE[who]!.role ? { role: PEOPLE[who]!.role } : {} } : null;
+    const person = who ? { valid: true, email: PEOPLE[who]!.email, expires_at: 1, admin: PEOPLE[who]!.admin === true, root: false, props: PEOPLE[who]!.props ?? {} } : null;
     if (request.url === "https://chancela.test/api/v1/tokens/resolve") {
       return Response.json(person && body.token === token(who!) ? person : { valid: false });
     }
     if (request.url === "https://chancela.test/api/v1/sessions/resolve") {
       if (body.token === CODE) {
-        return Response.json({ valid: true, email: PEOPLE.staff!.email, props: { role: "funcionario" }, token: session("staff"), next: body.return_url, set_cookie: `chancela_app_session=${session("staff")}; Path=/; HttpOnly; SameSite=Lax` });
+        return Response.json({ valid: true, email: PEOPLE.staff!.email, admin: false, root: false, props: { writeAll: true }, token: session("staff"), next: body.return_url, set_cookie: `chancela_app_session=${session("staff")}; Path=/; HttpOnly; SameSite=Lax` });
       }
       if (person && body.token === session(who!)) return Response.json({ ...person, next: null });
       return Response.json({ valid: false, next: `https://chancela.test/auth/app/start?return=${encodeURIComponent(body.return_url ?? "")}` });
@@ -83,12 +89,12 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await get<{ authenticated: boolean }>(app, "/me")).authenticated, false);
   });
 
-  test("a private bucket of someone else does not exist", chancela, async (app) => {
+  test("a private bucket does not exist for who does not read everything", chancela, async (app) => {
     const secret = await create(app, "staff", "title=Secret");
     assert.equal(secret.visibility, "private", "private unless said otherwise");
     await upload(app, "staff", secret.id, "note.txt", "hi");
 
-    for (const who of [undefined, "other", "visitor", "approver"]) {
+    for (const who of [undefined, "visitor", "norole"]) {
       assert.equal((await call(app, "GET", `/buckets/${secret.id}`, who)).status, 404, `hidden from ${who}`);
       assert.equal((await call(app, "GET", `/buckets/${secret.id}/files`, who)).status, 404);
       assert.equal((await call(app, "GET", `/buckets/${secret.id}/files/note.txt`, who)).status, 404);
@@ -96,24 +102,32 @@ export default function ({ test, assert }: Tests) {
       assert.equal((await get<Page<Bucket>>(app, "/buckets", who)).total, 0);
       assert.equal((await get<Page<Bucket>>(app, "/buckets?q=note", who)).total, 0, "not found through its files either");
     }
-    assert.equal((await call(app, "PATCH", `/buckets/${secret.id}?title=Mine`, "other")).status, 404);
-    assert.equal((await call(app, "DELETE", `/buckets/${secret.id}`, "other")).status, 404);
+    assert.equal((await call(app, "PATCH", `/buckets/${secret.id}?title=Mine`, "visitor")).status, 404);
+    assert.equal((await call(app, "DELETE", `/buckets/${secret.id}`, "visitor")).status, 404);
 
     assert.equal((await get<Page<Bucket>>(app, "/buckets", "staff")).total, 1, "its owner sees it");
     assert.equal((await get<Page<Bucket>>(app, "/buckets", "admin")).total, 1, "an administrator sees it");
+    assert.equal((await get<Page<Bucket>>(app, "/buckets", "approver")).total, 1, "readAll sees it");
+    assert.equal((await get<Page<Bucket>>(app, "/buckets?q=note", "other")).total, 1, "another writer sees it, through its files too");
     assert.equal((await get<Bucket>(app, `/buckets/${secret.id}`, "admin")).can_edit, true);
+    assert.equal((await get<Bucket>(app, `/buckets/${secret.id}`, "other")).can_edit, true, "writeAll edits every bucket");
+    assert.equal((await get<Bucket>(app, `/buckets/${secret.id}`, "approver")).can_edit, false, "readAll only reads");
   });
 
-  test("only funcionario and administrador create, and only on what is theirs", chancela, async (app) => {
+  test("only writeAll and administrators of Chancela create and edit, and they edit any bucket", chancela, async (app) => {
     for (const who of ["visitor", "approver", "norole"]) {
       assert.equal(await error(await call(app, "POST", "/buckets?title=X", who)), "forbidden", `${who} cannot create`);
     }
     assert.equal(await error(await call(app, "POST", "/buckets?title=X")), "unauthorized");
 
     const bucket = await create(app, "staff", "title=Open&visibility=public");
-    assert.equal(await error(await call(app, "PATCH", `/buckets/${bucket.id}?title=Taken`, "other")), "forbidden");
-    assert.equal(await error(await upload(app, "other", bucket.id, "a.txt", "x")), "forbidden");
-    assert.equal(await error(await call(app, "DELETE", `/buckets/${bucket.id}`, "visitor")), "forbidden");
+    for (const who of ["visitor", "approver", "norole"]) {
+      assert.equal(await error(await call(app, "PATCH", `/buckets/${bucket.id}?title=Taken`, who)), "forbidden", `${who} cannot edit`);
+      assert.equal(await error(await upload(app, who, bucket.id, "a.txt", "x")), "forbidden");
+      assert.equal(await error(await call(app, "DELETE", `/buckets/${bucket.id}`, who)), "forbidden");
+    }
+    assert.equal((await call(app, "PATCH", `/buckets/${bucket.id}?title=Taken%20by%20Caio`, "other")).status, 200, "another writeAll edits it");
+    assert.equal((await upload(app, "other", bucket.id, "a.txt", "x")).status, 201);
 
     const edited = await call(app, "PATCH", `/buckets/${bucket.id}?title=Edited%20by%20Ana&visibility=private`, "admin");
     assert.equal(edited.status, 200);
@@ -276,7 +290,8 @@ export default function ({ test, assert }: Tests) {
     const counts = async (who?: string, query = "") => (await get<Page<Tag>>(app, `/tags?${query}`, who)).items.map((item) => `${item.name}:${item.buckets}`);
     assert.equal(await counts(), ["python:1", "technology:1"], "counts only what the person can see");
     assert.equal(await counts("staff"), ["python:2", "technology:1"]);
-    assert.equal(await counts("other"), ["python:1", "technology:1"]);
+    assert.equal(await counts("other"), ["python:2", "technology:1"], "readAll and writeAll count every bucket");
+    assert.equal(await counts("visitor"), ["python:1", "technology:1"]);
     assert.equal(await counts("admin", "q=tech"), ["technology:1"]);
     assert.equal(await counts("admin", "sort=count&order=desc&page_size=1"), ["python:2"]);
 
@@ -302,8 +317,8 @@ export default function ({ test, assert }: Tests) {
     assert.equal(bucket.tags, ["general", "internal"]);
 
     const names = async (who?: string, query = "") => (await get<Page<Tag>>(app, `/tags?${query}`, who)).items.map((item) => `${item.name}:${item.visibility}`);
-    for (const who of ["admin", "staff", "other"]) assert.equal(await names(who), ["general:public", "internal:private"], `${who} is of the team`);
-    for (const who of [undefined, "visitor", "approver", "norole"]) {
+    for (const who of ["admin", "staff", "other", "approver"]) assert.equal(await names(who), ["general:public", "internal:private"], `${who} sees everything`);
+    for (const who of [undefined, "visitor", "norole"]) {
       assert.equal(await names(who), ["general:public"], `${who ?? "nobody"} does not get the private tag in the catalog`);
       assert.equal((await get<Page<Tag>>(app, "/tags?q=internal", who)).total, 0);
       assert.equal((await get<Page<Tag>>(app, "/tags?visibility=private", who)).total, 0);
@@ -342,7 +357,8 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "staff")).status, 404);
 
     // Only who may edit the bucket, and only a real picture whatever the upload says it is.
-    assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, "other", { body: png })).status, 404);
+    assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, "visitor", { body: png })).status, 404);
+    assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, "approver", { body: png })).status, 403);
     assert.equal((await call(app, "PUT", `/buckets/${bucket.id}/image`, undefined, { body: png })).status, 401);
     const script = await call(app, "PUT", `/buckets/${bucket.id}/image`, "staff", { body: "<svg onload=alert(1)>", headers: { "Content-Type": "image/png" } });
     assert.equal(script.status, 415);
@@ -364,7 +380,8 @@ export default function ({ test, assert }: Tests) {
     assert.equal([...new Uint8Array(await served.arrayBuffer())], [...png]);
     // The picture of a private bucket follows the bucket: it does not exist for anyone else.
     assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`)).status, 404);
-    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "other")).status, 404);
+    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "visitor")).status, 404);
+    assert.equal((await call(app, "GET", `/buckets/${bucket.id}/image`, "approver")).status, 200, "readAll sees it");
 
     const removed = await call(app, "DELETE", `/buckets/${bucket.id}/image`, "staff");
     const without = (await removed.json()) as Bucket;
@@ -406,7 +423,7 @@ export default function ({ test, assert }: Tests) {
 
     const given = await create(app, "admin", "title=Article%20by%20Caio&visibility=public&author=caio%40moljud.test");
     assert.equal([given.owner_email, given.author_email], ["ana@moljud.test", "caio@moljud.test"]);
-    assert.equal((await call(app, "PATCH", `/buckets/${given.id}?title=Taken`, "other")).status, 403, "the author is a name: the owner is who edits");
+    assert.equal((await call(app, "PATCH", `/buckets/${given.id}?title=Taken`, "approver")).status, 403, "the author is a name: it gives no right to edit");
 
     const renamed = await call(app, "PATCH", `/buckets/${own.id}?author=caio%40moljud.test`, "admin");
     assert.equal(((await renamed.json()) as Bucket).author_email, "caio@moljud.test");
@@ -445,7 +462,8 @@ export default function ({ test, assert }: Tests) {
     assert.equal(mine.items.map((item) => [item.slug, item.vault, item.files?.length]), [["from-vault", "moljud/blog", 1]]);
     assert.equal((await get<Page<Bucket>>(app, "/buckets?vault=other%2Frepo", "staff")).total, 0);
 
-    for (const who of [undefined, "visitor", "approver"]) {
+    assert.equal((await get<Bucket>(app, `/buckets/${synced.id}`, "approver")).vault, "moljud/blog", "readAll learns the name of the repository");
+    for (const who of [undefined, "visitor", "norole"]) {
       assert.equal((await get<Bucket>(app, `/buckets/${synced.id}`, who)).vault, null, `${who} does not learn the name of the repository`);
       assert.equal((await get<Page<Bucket>>(app, "/buckets?vault=moljud%2Fblog", who)).total, 0, `${who} cannot search by it`);
     }
@@ -484,9 +502,17 @@ export default function ({ test, assert }: Tests) {
   test("the panel signs in with the cookie, and forged requests are refused", chancela, async (app) => {
     const me = await (await app.fetch("/api/v1/me", { headers: browser("staff") })).json();
     assert.equal(me, {
-      authenticated: true, email: "bia@moljud.test", role: "funcionario",
-      can: { create: true, manage_tags: false, see_all: false }, login_configured: true, profile_url: "https://chancela.test/me",
+      authenticated: true, email: "bia@moljud.test", admin: false,
+      can: { create: true, manage_tags: false, see_all: true }, login_configured: true, profile_url: "https://chancela.test/me",
     });
+    const reader = await (await app.fetch("/api/v1/me", { headers: browser("approver") })).json() as { admin: boolean; can: Record<string, boolean> };
+    assert.equal([reader.admin, reader.can], [false, { create: false, manage_tags: false, see_all: true }]);
+    const boss = await (await app.fetch("/api/v1/me", { headers: browser("admin") })).json() as { admin: boolean; can: Record<string, boolean> };
+    assert.equal([boss.admin, boss.can], [true, { create: true, manage_tags: true, see_all: true }]);
+    assert(schemasSent.length > 0, "the app sent its schema before asking about anyone");
+    const [schema] = schemasSent as { properties: Record<string, { type: string; default: unknown }> }[];
+    assert.equal(Object.keys(schema!.properties).sort(), ["readAll", "writeAll"]);
+    for (const key of ["readAll", "writeAll"]) assert.equal([schema!.properties[key]!.type, schema!.properties[key]!.default], ["boolean", false], key);
 
     const cookieOnly = { Cookie: `chancela_app_session=${session("staff")}` };
     assert.equal(await error(await app.fetch("/api/v1/buckets?title=X", { method: "POST", headers: cookieOnly })), "csrf");

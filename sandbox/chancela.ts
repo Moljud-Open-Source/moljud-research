@@ -3,8 +3,9 @@ import type { Secrets } from "../deps/secrets.ts";
 
 // The only file that talks to Chancela, the organization's user directory.
 // The research keeps no accounts, passwords or sessions of its own: it asks
-// Chancela who is behind a cookie or a personal API token, and reads one prop
-// of that person, `role`.
+// Chancela who is behind a cookie or a personal API token, whether that person
+// is an administrator of Chancela, and the two props of this app: `readAll`
+// and `writeAll`. The only thing it writes there is this app's own schema.
 //
 // Two secrets configure it (see docs/chancela.md):
 //   CHANCELA_URL      the address of the Chancela installation
@@ -31,9 +32,28 @@ export class ChancelaError extends Error {
   }
 }
 
-/** The roles of the `role` prop. Anything else, or nothing, counts as `visitante`. */
-export const ROLES = ["administrador", "funcionario", "aprovador", "visitante"] as const;
-export type Role = (typeof ROLES)[number];
+/** The props of this app in Chancela. The app defines them itself (see `SCHEMA`); nothing else is read. */
+export const PROPS = { read: "readAll", write: "writeAll" } as const;
+
+/**
+ * The schema this app sends to Chancela when it starts (`PUT /api/v1/schema`). It is
+ * the definition of this app's props: Chancela keeps it and administrators tick the
+ * values, per user, in its panel. Sending the same document again changes nothing.
+ */
+export const SCHEMA = {
+  type: "object",
+  properties: {
+    [PROPS.read]: { type: "boolean", default: false, description: "Sees every bucket, private ones included, and the private tags.", "x-chancela-selfVisible": true },
+    [PROPS.write]: { type: "boolean", default: false, description: "Creates buckets and edits any of them. Includes readAll.", "x-chancela-selfVisible": true },
+  },
+} as const;
+
+/**
+ * What Chancela says about a person: whether they administer Chancela (the root
+ * included) and this app's two props. Only the boolean `true` counts.
+ */
+export type Access = { admin: boolean; readAll: boolean; writeAll: boolean };
+export const NOBODY: Access = { admin: false, readAll: false, writeAll: false };
 
 /** The address of Chancela (no trailing slash), or null while it is not configured. Never throws. */
 export function chancelaUrl(ctx: Ctx): string | null {
@@ -96,19 +116,20 @@ export function configProblems(ctx: Ctx): string[] {
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
-function roleOf(props: unknown): Role {
-  const role = typeof props === "object" && props !== null ? (props as Record<string, unknown>).role : null;
-  return (ROLES as readonly unknown[]).includes(role) ? (role as Role) : "visitante";
+export function accessOf(admin: unknown, props: unknown): Access {
+  const all = typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
+  const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
+  return { admin: admin === true, readAll: flag(PROPS.read), writeAll: flag(PROPS.write) };
 }
 
-async function ask(ctx: Ctx, route: string, body: unknown): Promise<Record<string, unknown>> {
+async function ask(ctx: Ctx, route: string, body: unknown, method: "POST" | "PUT" = "POST"): Promise<Record<string, unknown>> {
   const base = chancelaUrl(ctx);
   const key = credential(ctx);
   if (!base || !key) throw new ChancelaError("NOT_CONFIGURED");
   let response: Response;
   try {
     response = await ctx.http.fetch(`${base}/api/v1/${route}`, {
-      method: "POST",
+      method,
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
@@ -127,28 +148,43 @@ async function ask(ctx: Ctx, route: string, body: unknown): Promise<Record<strin
   return data as Record<string, unknown>;
 }
 
+// The schema is sent once per instance of the server, before the first question about
+// a person. A failure is forgotten, so the next request tries again, and never stops
+// the sign-in: without the schema, Chancela still says who the person is and whether
+// they are an administrator.
+let schemaSent: Promise<void> | null = null;
+function ensureSchema(ctx: Ctx): Promise<void> {
+  schemaSent ??= ask(ctx, "schema", SCHEMA, "PUT").then(() => undefined).catch((error) => {
+    schemaSent = null;
+    throw error;
+  });
+  return schemaSent.catch(() => undefined);
+}
+
 /**
  * What Chancela says about a browser: who is signed in, or where to send them.
  * - `email` is the person, or null when the token opens nothing;
  * - `next` is the address to send the browser to (Chancela's sign-in), or null;
  * - `setCookie` comes when a one-time code was traded for this app's own token.
  */
-export type Session = { email: string | null; role: Role; next: string | null; setCookie: string | null };
+export type Session = { email: string | null; access: Access; next: string | null; setCookie: string | null };
 
 /**
  * The whole sign-in, in one call (docs/signin.md in Chancela). `token` is this app's
  * own cookie or the one-time code that just arrived; `returnUrl` is where the person is.
  */
 export async function resolveSession(ctx: Ctx, token: string | null, returnUrl: string): Promise<Session> {
+  await ensureSchema(ctx);
   const answer = await ask(ctx, "sessions/resolve", { token, return_url: returnUrl });
   const email = answer.valid === true ? text(answer.email) : null;
   if (answer.valid === true && !email) throw new ChancelaError("UNAVAILABLE", "answer without e-mail");
-  return { email: email?.toLowerCase() ?? null, role: roleOf(answer.props), next: text(answer.next), setCookie: text(answer.set_cookie) };
+  return { email: email?.toLowerCase() ?? null, access: email ? accessOf(answer.admin, answer.props) : NOBODY, next: text(answer.next), setCookie: text(answer.set_cookie) };
 }
 
 /** Who holds a personal API token (cht_…) made for this app, or null when it opens nothing. */
-export async function resolveToken(ctx: Ctx, token: string): Promise<{ email: string; role: Role } | null> {
+export async function resolveToken(ctx: Ctx, token: string): Promise<{ email: string; access: Access } | null> {
+  await ensureSchema(ctx);
   const answer = await ask(ctx, "tokens/resolve", { token });
   const email = answer.valid === true ? text(answer.email) : null;
-  return email ? { email: email.toLowerCase(), role: roleOf(answer.props) } : null;
+  return email ? { email: email.toLowerCase(), access: accessOf(answer.admin, answer.props) } : null;
 }

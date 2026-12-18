@@ -1,5 +1,5 @@
 import type { Database, Databases, SqlParam } from "../deps/databases.ts";
-import { canCreate, isAdmin, type User } from "./auth.ts";
+import { seesAll, type User } from "./auth.ts";
 import { encodePath } from "./files.ts";
 import { iso } from "./http.ts";
 
@@ -70,19 +70,19 @@ export function openResearch(databases: Databases): Database {
   ]);
 }
 
-/** The condition every listing, search and count carries: public, or one's own, or everything for an administrator. */
+/** The condition every listing, search and count carries: public, or one's own, or everything for who sees all. */
 export function visible(user: User | null): { sql: string; params: SqlParam[] } {
-  if (isAdmin(user)) return { sql: "1 = 1", params: [] };
+  if (seesAll(user)) return { sql: "1 = 1", params: [] };
   if (user) return { sql: "(b.visibility = 'public' OR b.owner_email = ?)", params: [user.email] };
   return { sql: "b.visibility = 'public'", params: [] };
 }
 
 /**
  * The condition every place that shows or matches a tag carries, on the row `t` of `tags`: a private tag exists only
- * for the team (who may create buckets). For anyone else it is not in the catalog, not on the buckets and matches no search.
+ * for who sees all. For anyone else it is not in the catalog, not on the buckets and matches no search.
  */
 export function tagVisible(user: User | null): string {
-  return canCreate(user) ? "1 = 1" : "t.visibility = 'public'";
+  return seesAll(user) ? "1 = 1" : "t.visibility = 'public'";
 }
 
 export type BucketRow = {
@@ -90,10 +90,10 @@ export type BucketRow = {
   owner_email: string; author_email: string; vault: string | null; image_type: string | null; image_sha256: string | null; created_at: number; updated_at: number; tags: string | null; files_total: number; files_size: number;
 };
 
-/** The columns of a bucket as the API shows it to this person: only the tags they may see, and the vault only to the team. Tag names never contain a comma. */
+/** The columns of a bucket as the API shows it to this person: only the tags they may see, and the vault only to who sees all. Tag names never contain a comma. */
 export function bucketColumns(user: User | null): string {
   return `b.id, b.slug, b.title, b.description, b.visibility, b.owner_email, COALESCE(b.author_email, b.owner_email) AS author_email,
-  ${canCreate(user) ? "b.vault" : "NULL"} AS vault, b.image_type, b.image_sha256, b.created_at, b.updated_at,
+  ${seesAll(user) ? "b.vault" : "NULL"} AS vault, b.image_type, b.image_sha256, b.created_at, b.updated_at,
   (SELECT group_concat(tag) FROM (SELECT bt.tag FROM bucket_tags bt JOIN tags t ON t.name = bt.tag WHERE bt.bucket_id = b.id AND ${tagVisible(user)} ORDER BY bt.tag)) AS tags,
   (SELECT COUNT(*) FROM files WHERE bucket_id = b.id) AS files_total,
   (SELECT COALESCE(SUM(size), 0) FROM files WHERE bucket_id = b.id) AS files_size`;

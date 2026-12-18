@@ -1,4 +1,4 @@
-import { ChancelaError, ownOrigin, resolveSession, resolveToken, type Ctx, type Role } from "./chancela.ts";
+import { ChancelaError, ownOrigin, resolveSession, resolveToken, type Access, type Ctx } from "./chancela.ts";
 import { ApiError } from "./http.ts";
 
 // Who is making a request, and what they may do.
@@ -11,7 +11,8 @@ import { ApiError } from "./http.ts";
 export const SESSION_COOKIE = "chancela_app_session";
 const TOKEN = /^[A-Za-z0-9_-]{20,200}$/;
 
-export type User = { email: string; role: Role; via: "token" | "cookie" };
+/** `access` is what Chancela says: an administrator there, and this app's props `readAll` and `writeAll`. */
+export type User = { email: string; access: Access; via: "token" | "cookie" };
 
 /** `user` is null for an anonymous request. `trouble` is set when a cookie came but Chancela could not be asked. */
 export type Identity = { user: User | null; trouble: boolean };
@@ -46,7 +47,7 @@ export async function identify(ctx: Ctx, request: Request): Promise<Identity> {
   if (!session || !TOKEN.test(session)) return { user: null, trouble: false };
   try {
     const answer = await resolveSession(ctx, session, `${ownOrigin(ctx, request)}/`);
-    return { user: answer.email ? { email: answer.email, role: answer.role, via: "cookie" } : null, trouble: false };
+    return { user: answer.email ? { email: answer.email, access: answer.access, via: "cookie" } : null, trouble: false };
   } catch (error) {
     if (!(error instanceof ChancelaError)) throw error;
     console.error(error.message);
@@ -69,7 +70,13 @@ export function requireUser(ctx: Ctx, request: Request, identity: Identity): Use
   return identity.user;
 }
 
-export const isAdmin = (user: User | null) => user?.role === "administrador";
-export const canCreate = (user: User | null) => user?.role === "administrador" || user?.role === "funcionario";
-export const canEdit = (user: User | null, bucket: { owner_email: string }) =>
-  isAdmin(user) || (user?.role === "funcionario" && user.email === bucket.owner_email);
+// What each one gives here (the server decides; the panel only hides buttons):
+// - an administrator of Chancela: everything, the tag catalog and naming other authors included;
+// - `writeAll`: create buckets and edit any of them, and all that `readAll` gives;
+// - `readAll`: see every bucket and every tag, the private ones included;
+// - nobody: public buckets only, and saving one's own searches when signed in.
+export const isAdmin = (user: User | null) => user?.access.admin === true;
+export const canCreate = (user: User | null) => isAdmin(user) || user?.access.writeAll === true;
+export const canEdit = (user: User | null, _bucket: { owner_email: string }) => canCreate(user);
+/** Whether private buckets, private tags and vaults exist for this person. */
+export const seesAll = (user: User | null) => canCreate(user) || user?.access.readAll === true;
