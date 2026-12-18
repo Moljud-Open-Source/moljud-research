@@ -9,9 +9,9 @@ const PEOPLE: Record<string, { email: string; props?: Record<string, unknown> }>
   approver: { email: "davi@example.test", props: { role: "approver" } },
   visitor: { email: "eva@example.test", props: { role: "visitor" } },
   noprops: { email: "fabio@example.test" },
-  lawyer: { email: "gil@firm.test", props: { backoffice: { usertype: "lawyer" } } },
+  lawyer: { email: "gil@firm.test", props: { "backoffice.usertype": "lawyer" } },
   listed: { email: "hana@example.test", props: { groups: ["finance", "research"] } },
-  flagged: { email: "ivo@example.test", props: { research: { manager: true } } },
+  flagged: { email: "ivo@example.test", props: { "research.manager": true } },
 };
 const RULES = { RESEARCH_MANAGERS: "role=manager", RESEARCH_EDITORS: "role=editor" };
 const token = (who: string) => `cht_${who}_0123456789abcdef`;
@@ -134,7 +134,7 @@ export default function ({ test, assert }: Tests) {
       const { can } = await get<{ can: { create: boolean; manage_tags: boolean; see_all: boolean } }>(app, "/me", who);
       return can.see_all && can.manage_tags && can.create ? "manager" : can.create ? "editor" : "reader";
     };
-    assert.equal(await access("lawyer"), "editor", "a prop inside another prop");
+    assert.equal(await access("lawyer"), "editor", "a prop with a dot in its name, as Chancela names them");
     assert.equal(await access("listed"), "editor", "a list that has the value");
     assert.equal(await access("flagged"), "manager", "a prop that is true");
     assert.equal(await access("visitor"), "manager", "an e-mail, whatever its case");

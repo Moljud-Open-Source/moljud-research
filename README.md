@@ -50,7 +50,7 @@ Each setting is a list of conditions separated by commas, and whoever meets any 
 | `email=ana@example.com` | That person |
 | `email=*@example.com` | Everyone with an e-mail of that domain |
 | `role=editor` | Whoever has the prop `role` with the value `editor` |
-| `backoffice.usertype=lawyer` | A prop inside another prop: each dot goes one level down |
+| `backoffice.usertype=lawyer` | The same, for a prop whose name has a dot (in Chancela the dot is part of the name) |
 | `research.manager=true` | A prop that is `true` (numbers work the same way) |
 
 A prop that is a list matches when one of its items is the value. For example, `RESEARCH_EDITORS` = `role=editor, role=reviewer` and `RESEARCH_MANAGERS` = `email=ana@example.com`. A setting that is not set, or that cannot be read, grants nothing: until you set them, everyone only reads. Chancela's own administrators and root have no power here unless a condition gives it to them. How to set them is in [docs/chancela.md](docs/chancela.md).

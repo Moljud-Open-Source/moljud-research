@@ -16,7 +16,7 @@ import type { Secrets } from "../deps/secrets.ts";
 //   email=ana@example.com         one person
 //   email=*@example.com           everyone with an e-mail of that domain
 //   role=editor                   a prop of the person in Chancela
-//   backoffice.usertype=lawyer    a prop inside another prop (each dot goes one level down)
+//   backoffice.usertype=lawyer    a prop whose name has dots: in Chancela the dot is part of the name
 //   research.manager=true         a prop that is true (numbers work the same way)
 //
 // A prop that is a list matches when one of its items is the value. Spaces
@@ -33,7 +33,7 @@ export type Person = { email: string; props: unknown };
 /** The powers of a person in the research. */
 export type Powers = { editor: boolean; manager: boolean };
 
-type Condition = { path: string[]; value: string };
+type Condition = { prop: string; value: string };
 
 const NAME = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 
@@ -47,7 +47,7 @@ export function parseRule(text: string): Condition[] | { problem: string } {
     const name = equals < 0 ? "" : condition.slice(0, equals).trim();
     const value = equals < 0 ? "" : condition.slice(equals + 1).trim();
     if (!NAME.test(name) || value === "") return { problem: `"${condition}" is not in the form name=value` };
-    conditions.push({ path: name.split("."), value });
+    conditions.push({ prop: name, value });
   }
   return conditions;
 }
@@ -62,12 +62,9 @@ function emailMatches(email: string, wanted: string): boolean {
 }
 
 function meets(person: Person, condition: Condition): boolean {
-  if (condition.path.length === 1 && condition.path[0] === "email") return emailMatches(person.email, condition.value);
-  let value: unknown = person.props;
-  for (const key of condition.path) {
-    if (!isObject(value) || !Object.hasOwn(value, key)) return false;
-    value = value[key];
-  }
+  if (condition.prop === "email") return emailMatches(person.email, condition.value);
+  if (!isObject(person.props) || !Object.hasOwn(person.props, condition.prop)) return false;
+  const value = person.props[condition.prop];
   const same = (item: unknown) => scalar(item) && String(item) === condition.value;
   return Array.isArray(value) ? value.some(same) : same(value);
 }
