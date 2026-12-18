@@ -1,6 +1,6 @@
 # research
 
-This project is built with Redoma. Its rules for agents are in `.agents/redoma.md`: read and follow them before doing anything.
+This project is built with Redoma. Its rules for agents are in `redoma/AGENTS.md`: read and follow them before doing anything.
 
 This file is yours: add your project's own instructions below. `npm run update` never touches it.
 
@@ -40,6 +40,6 @@ This project changed the template in one place, and **`npm run update` (the owne
 
 | Where | What this project changed | After an update |
 |---|---|---|
-| `engine/tools/config.ts` | `compatibility_flags: ["global_fetch_strictly_public"]` in `deployConfig`, so the Worker can call Chancela (another Worker on the same account). | Put the lines back, run `npm run test`, and check the flag is in `wrangler.jsonc`. |
+| `redoma/tools/config.ts` | `compatibility_flags: ["global_fetch_strictly_public"]` in `deployConfig`, so the Worker can call Chancela (another Worker on the same account). | Put the lines back, run `npm run test`, and check the flag is in `wrangler.jsonc`. |
 
 Say so to the owner whenever an update comes up.

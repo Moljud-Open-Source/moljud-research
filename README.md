@@ -5,7 +5,7 @@ Servidor web que guarda **buckets** (pastas com quaisquer arquivos) classificado
 O Research não sabe o que é um "post". Um blog é só conteúdo guardado em buckets; quem monta as páginas é o blog, buscando buckets pela API.
 
 - **Login:** pelo [Chancela](https://github.com/NEWMOLJUD/Chancela). A configuração está em **[docs/chancela.md](docs/chancela.md)**.
-- **Base:** [Redoma](https://github.com/MateusMoutinhoOrg/Redoma), TypeScript sem dependências de runtime, publicado em Cloudflare Workers. O manual dos comandos está em [redoma/README.md](redoma/README.md).
+- **Base:** [Redoma](https://github.com/Moljud-Open-Source/Redoma), TypeScript sem dependências de runtime, publicado em Cloudflare Workers. O manual dos comandos está em [redoma/README.md](redoma/README.md).
 
 ## Rodar
 

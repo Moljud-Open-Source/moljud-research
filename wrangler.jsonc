@@ -22,7 +22,10 @@
   "compatibility_flags": [
     "global_fetch_strictly_public"
   ],
-  "main": "engine/worker/index.ts",
+  "main": "redoma/worker/index.ts",
+  "alias": {
+    "redoma:app": "./sandbox/main.ts"
+  },
   "assets": {
     "directory": "sandbox/public",
     "binding": "ASSETS",
@@ -48,6 +51,6 @@
   },
   "previews": {},
   "build": {
-    "command": "node engine/build.ts"
+    "command": "node redoma/cli.js build"
   }
 }
