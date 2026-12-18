@@ -2,8 +2,10 @@ import type { App, TestOptions, Tests } from "../deps/testing.ts";
 
 // A made-up Chancela: who holds each token and each session cookie, whether they administer
 // Chancela, and this app's props for them.
-const PEOPLE: Record<string, { email: string; admin?: boolean; props?: Record<string, unknown> }> = {
+const PEOPLE: Record<string, { email: string; admin?: boolean; root?: unknown; props?: Record<string, unknown> }> = {
   admin: { email: "ana@moljud.test", admin: true },
+  root: { email: "rosa@moljud.test", admin: false, root: true }, // the root alone counts, even with admin false
+  fakeroot: { email: "tito@moljud.test", root: "true", props: { readAll: true } }, // only the boolean true counts
   staff: { email: "bia@moljud.test", props: { writeAll: true } },
   other: { email: "caio@moljud.test", props: { writeAll: true, readAll: true } },
   approver: { email: "davi@moljud.test", props: { readAll: true } },
@@ -28,7 +30,7 @@ const chancela: TestOptions = {
       return Response.json({ ok: true, keys: Object.keys(body.properties ?? {}).length, created: [], updated: [], unchanged: [], removed: [], dropped: 0 });
     }
     const who = Object.keys(PEOPLE).find((name) => body.token === token(name) || body.token === session(name));
-    const person = who ? { valid: true, email: PEOPLE[who]!.email, expires_at: 1, admin: PEOPLE[who]!.admin === true, root: false, props: PEOPLE[who]!.props ?? {} } : null;
+    const person = who ? { valid: true, email: PEOPLE[who]!.email, expires_at: 1, admin: PEOPLE[who]!.admin === true, root: PEOPLE[who]!.root ?? false, props: PEOPLE[who]!.props ?? {} } : null;
     if (request.url === "https://chancela.test/api/v1/tokens/resolve") {
       return Response.json(person && body.token === token(who!) ? person : { valid: false });
     }
@@ -279,6 +281,9 @@ export default function ({ test, assert }: Tests) {
   test("the catalog of tags belongs to administrators", chancela, async (app) => {
     assert.equal(await error(await call(app, "POST", "/tags/python", "staff")), "forbidden");
     assert.equal(await error(await call(app, "POST", "/tags/python")), "unauthorized");
+    assert.equal(await error(await call(app, "POST", "/tags/python", "fakeroot")), "forbidden");
+    assert.equal((await call(app, "POST", "/tags/rooted", "root")).status, 201, "the root of Chancela administers here");
+    assert.equal((await call(app, "DELETE", "/tags/rooted", "root")).status, 200);
     assert.equal(await error(await call(app, "POST", "/tags/two%20words", "admin")), "invalid_param");
     await tag(app, "%23Python", "technology");
     assert.equal((await call(app, "POST", "/tags/python", "admin")).status, 200, "creating it again changes nothing");

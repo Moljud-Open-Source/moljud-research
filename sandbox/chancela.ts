@@ -116,6 +116,14 @@ export function configProblems(ctx: Ctx): string[] {
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
+/**
+ * Whether Chancela's answer about a person says they administer Chancela: an administrator
+ * (`admin`) or the root (`root`). Chancela says the root is also an administrator, but either
+ * one is enough here. Only the boolean `true` counts.
+ */
+export const administers = (answer: unknown): boolean =>
+  typeof answer === "object" && answer !== null && ((answer as Record<string, unknown>).admin === true || (answer as Record<string, unknown>).root === true);
+
 export function accessOf(admin: unknown, props: unknown): Access {
   const all = typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
   const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
@@ -178,7 +186,7 @@ export async function resolveSession(ctx: Ctx, token: string | null, returnUrl: 
   const answer = await ask(ctx, "sessions/resolve", { token, return_url: returnUrl });
   const email = answer.valid === true ? text(answer.email) : null;
   if (answer.valid === true && !email) throw new ChancelaError("UNAVAILABLE", "answer without e-mail");
-  return { email: email?.toLowerCase() ?? null, access: email ? accessOf(answer.admin, answer.props) : NOBODY, next: text(answer.next), setCookie: text(answer.set_cookie) };
+  return { email: email?.toLowerCase() ?? null, access: email ? accessOf(administers(answer), answer.props) : NOBODY, next: text(answer.next), setCookie: text(answer.set_cookie) };
 }
 
 /** Who holds a personal API token (cht_…) made for this app, or null when it opens nothing. */
@@ -186,5 +194,5 @@ export async function resolveToken(ctx: Ctx, token: string): Promise<{ email: st
   await ensureSchema(ctx);
   const answer = await ask(ctx, "tokens/resolve", { token });
   const email = answer.valid === true ? text(answer.email) : null;
-  return email ? { email: email.toLowerCase(), access: accessOf(answer.admin, answer.props) } : null;
+  return email ? { email: email.toLowerCase(), access: accessOf(administers(answer), answer.props) } : null;
 }

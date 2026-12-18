@@ -4,14 +4,14 @@ Moljud Research keeps no users, passwords or sessions of its own: whoever signs 
 
 **Without this setup Moljud Research already works for public reading.** What depends on it is signing in, creating and editing buckets, and using API tokens.
 
-What each person may do comes from Chancela: whether they are an **administrator of Chancela**, and this app's two props, **`readAll`** and **`writeAll`**:
+What each person may do comes from Chancela: whether they are an **administrator or the root of Chancela**, and this app's two props, **`readAll`** and **`writeAll`**:
 
 | In Chancela | May |
 |---|---|
 | not signed in, or neither prop | Read and search public buckets |
 | `readAll` | The above, and see every bucket and tag, private ones included |
 | `writeAll` | The above, create buckets and edit any of them |
-| administrator of Chancela | Everything, and maintain the tag catalog |
+| administrator or root of Chancela | Everything, and maintain the tag catalog |
 
 The props belong to this app: Moljud Research sends its schema to Chancela by itself (`PUT /api/v1/schema`, the first time it asks about someone), and from then on `readAll` and `writeAll` appear under this app on each user's page in Chancela's panel, where an administrator ticks them. A prop counts only with the boolean `true`. Nothing else is read, and the props of other apps do not exist for this one.
 
@@ -52,7 +52,7 @@ On the app's page, in Chancela:
 - **Allow personal API tokens for this app:** tick it. This is how the blog, scripts and AI agents use the API.
 - **Powers** (list, create, deactivate, remove users, write its props): none. Moljud Research only reads.
 
-The props `readAll` and `writeAll` appear in Chancela after step 4, once Moljud Research has been opened with the secrets set: it sends its own schema. Then, in **Users**, tick them for each person. Administrators of Chancela need nothing ticked.
+The props `readAll` and `writeAll` appear in Chancela after step 4, once Moljud Research has been opened with the secrets set: it sends its own schema. Then, in **Users**, tick them for each person. Administrators and the root of Chancela need nothing ticked.
 
 ### 4. Set the variables on the Worker
 

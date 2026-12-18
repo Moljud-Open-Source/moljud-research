@@ -33,9 +33,9 @@ Without Chancela's secrets Moljud Research runs and serves public reading; to si
 | Not signed in, or signed in with neither prop | Read and search public buckets. Anyone signed in may also save their searches |
 | `readAll` | The above, and see every bucket and every tag, the private ones and the vaults included |
 | `writeAll` | The above, create buckets and edit any of them |
-| An administrator of Chancela | Everything, and also add and remove tags from the catalog, say whether each one is public or private, and name an author other than themselves |
+| An administrator or the root of Chancela | Everything, and also add and remove tags from the catalog, say whether each one is public or private, and name an author other than themselves |
 
-`readAll` and `writeAll` are this app's two props in Chancela: Moljud Research defines them there by itself (it sends its schema the first time it asks Chancela about someone), and a Chancela administrator ticks them per user, under this app. Being an administrator of Chancela is what makes someone an administrator here. "Who sees all" below means `readAll`, `writeAll` and administrators.
+`readAll` and `writeAll` are this app's two props in Chancela: Moljud Research defines them there by itself (it sends its schema the first time it asks Chancela about someone), and a Chancela administrator ticks them per user, under this app. Being an administrator or the root of Chancela is what makes someone an administrator here. "Who sees all" below means `readAll`, `writeAll` and administrators.
 
 Every listing and search is filtered on the server. A private bucket of someone else answers `404`, as if it did not exist.
 

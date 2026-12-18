@@ -71,7 +71,7 @@ export function requireUser(ctx: Ctx, request: Request, identity: Identity): Use
 }
 
 // What each one gives here (the server decides; the panel only hides buttons):
-// - an administrator of Chancela: everything, the tag catalog and naming other authors included;
+// - an administrator or the root of Chancela: everything, the tag catalog and naming other authors included;
 // - `writeAll`: create buckets and edit any of them, and all that `readAll` gives;
 // - `readAll`: see every bucket and every tag, the private ones included;
 // - nobody: public buckets only, and saving one's own searches when signed in.
