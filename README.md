@@ -156,6 +156,29 @@ Each file is delivered with the `Content-Type` of the upload (the extension is t
 
 Since HTML uploaded by a user runs script, HTML, SVG and XML are served with `Content-Security-Policy: sandbox allow-scripts`, so they cannot act with the session of whoever opens them.
 
+## Updating
+
+New versions of Moljud Research are published in [its repository](https://github.com/Moljud-Open-Source/moljud-research). On a computer, in your repository's folder, with everything committed:
+
+```bash
+node sync/moljud-research.ts
+```
+
+It downloads the newest Moljud Research, lists every file that will change, asks you to confirm, applies it and checks that the app still passes. Then commit and push; if you publish through Git, the push publishes the new version. To have the update commit for you when the checks pass:
+
+```bash
+node sync/moljud-research.ts --commit
+```
+
+`sync/moljud-research.ts` is a short file in your copy, and it is the complete list of what the update writes. Open it to see what an update touches, and edit it to change that:
+
+- **Kept:** your brand in `sandbox/public/label/` (when a new version adds a file there, it is only added if you do not have it), everything in `sync/`, the project's name and settings in `package.json`, `wrangler.jsonc`, and your settings in Cloudflare.
+- **Replaced:** what the script lists under `replace`: the app, the engine (`redoma/`, `deps/`), the docs and the root files such as this README. A change you made there is overwritten. To protect a file or folder, add it to `never` in the script.
+- **Where from:** Moljud Research's main branch. To follow another repository, branch, tag or commit, edit the address in `sync/sources.ts`.
+- **Undo, before committing:** `git checkout HEAD -- . && git clean -fdq && npm install`.
+
+Each Moljud Research version brings the version of [Redoma](https://github.com/Moljud-Open-Source/Redoma), the engine it runs on, that it was tested with. To move only the engine to the newest Redoma there is a separate script, `node sync/redoma.ts`; it is mainly for whoever maintains Moljud Research.
+
 ## Where the data lives
 
 - **One central database** (`research`, SQLite): the data of the buckets, the tags, the index of every file of every bucket and each person's saved searches. Every search is a query to this database.

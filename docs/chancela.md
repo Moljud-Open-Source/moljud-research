@@ -90,7 +90,7 @@ Moljud Research and Chancela are two Workers, usually on the same Cloudflare acc
 That is why the Worker is published with the `global_fetch_strictly_public` flag. It is in `wrangler.jsonc`, under `compatibility_flags`, and what writes it there is `redoma/tools/config.ts`.
 
 > [!WARNING]
-> `npm run update` replaces the `redoma/` folder with the newest version of Redoma, which does not have this flag. After an update, check that `compatibility_flags` is still in `wrangler.jsonc`; if it is gone, put the lines back in `redoma/tools/config.ts` (`git diff` shows which) before publishing.
+> `node sync/redoma.ts` replaces the `redoma/` folder with the newest version of Redoma, which does not have this flag. After that update, check that `compatibility_flags` is still in `wrangler.jsonc`; if it is gone, put the lines back in `redoma/tools/config.ts` (`git diff` shows which) before publishing.
 
 ## Signing out and taking access away
 

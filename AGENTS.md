@@ -2,7 +2,7 @@
 
 This project is built with Redoma. Its rules for agents are in `redoma/AGENTS.md`: read and follow them before doing anything. The rules below are this project's and come on top of them.
 
-This file is the project's: `npm run update` never touches it.
+This file is the project's.
 
 ## What this is
 
@@ -41,7 +41,9 @@ The Worker, the database and the R2 bucket are named `research` (`package.json` 
 
 ## The Redoma engine
 
-This project changed the engine in one place, and **`npm run update` (the owner's command, never an agent's) undoes it**:
+Updates are the scripts in `sync/` (the owner's commands, never an agent's): `node sync/moljud-research.ts` brings a new version of this project to a copy of it, and `node sync/redoma.ts` brings the newest Redoma engine. Each script lists everything its update writes.
+
+This project changed the engine in one place, and **`node sync/redoma.ts` undoes it** (`node sync/moljud-research.ts` does not: it brings this repository's engine, change included):
 
 | Where | What this project changed | After an update |
 |---|---|---|
