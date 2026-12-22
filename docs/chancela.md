@@ -10,8 +10,8 @@ What each person may do comes from Chancela: whether they are an **administrator
 |---|---|
 | not signed in, or neither prop | Read and search public buckets |
 | `readAll` | The above, and see every bucket and tag, private ones included |
-| `writeAll` | The above, create buckets and edit any of them |
-| administrator or root of Chancela | Everything, and maintain the tag catalog |
+| `writeAll` | Everything: the above, create and edit any bucket, and maintain the tag catalog |
+| administrator or root of Chancela | Everything, whatever the props say |
 
 The props belong to this app: Moljud Research sends its schema to Chancela by itself (`PUT /api/v1/schema`, the first time it asks about someone), and from then on `readAll` and `writeAll` appear under this app on each user's page in Chancela's panel, where an administrator ticks them. A prop counts only with the boolean `true`. Nothing else is read, and the props of other apps do not exist for this one.
 

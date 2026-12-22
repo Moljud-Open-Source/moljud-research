@@ -33,8 +33,20 @@ function shared(name: string) {
   return {
     name,
     compatibility_date: COMPATIBILITY_DATE,
-    durable_objects: { bindings: [{ name: "DB", class_name: "Database" }] },
-    exports: { Database: { type: "durable-object", storage: "sqlite" } },
+    // Without it, Cloudflare answers a browser's page load that matches no file
+    // in sandbox/public/ with 404.html and never asks the app, so routes like
+    // "/admin" work for fetch() and curl but show "not found" in a browser.
+    compatibility_flags: ["assets_navigation_has_no_effect"],
+    durable_objects: {
+      bindings: [
+        { name: "DB", class_name: "Database" },
+        { name: "ALARMS", class_name: "Alarm" },
+      ],
+    },
+    exports: {
+      Database: { type: "durable-object", storage: "sqlite" },
+      Alarm: { type: "durable-object", storage: "sqlite" },
+    },
   };
 }
 
@@ -43,11 +55,11 @@ export function deployConfig(name: string, features: Features): string {
   const config: Record<string, unknown> = {
     $schema: "node_modules/wrangler/config-schema.json",
     ...shared(name),
-    // Project change (see AGENTS.md): outbound fetch always goes through the public
-    // internet, as from any other client. Without it, a fetch from this Worker to
-    // another Worker on the same account (Chancela) fails with Cloudflare error 1042.
+    // Outbound fetch always goes through the public internet, as from any other
+    // client. Without it, a fetch from this Worker to another Worker on the same
+    // account (Chancela, for one) fails with Cloudflare error 1042.
     // Deploy only: locally it would stop the app from reaching http://localhost.
-    compatibility_flags: ["global_fetch_strictly_public"],
+    compatibility_flags: [...shared(name).compatibility_flags, "global_fetch_strictly_public"],
     main: `${rel(ENGINE)}/worker/index.ts`,
     alias: { [APP_MODULE]: "./sandbox/main.ts" },
     ...(existsSync(PUBLIC) ? { assets: { directory: "sandbox/public", binding: "ASSETS", not_found_handling: "404-page" } } : {}),

@@ -60,7 +60,7 @@ export function openResearch(databases: Databases): Database {
     "ALTER TABLE tags ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private'))",
     // The SHA-256 of the content of a file, in hex. Null for a file sent before this column: filled the first time it is asked.
     "ALTER TABLE files ADD COLUMN sha256 TEXT",
-    // Who wrote what the bucket keeps, when it is not its owner. Null means the owner. Only an administrator names someone else.
+    // Who wrote what the bucket keeps, when it is not its owner. Null means the owner. Whoever writes may name someone else.
     "ALTER TABLE buckets ADD COLUMN author_email TEXT",
     // The git vault a bucket is sent from (a name the vault gives itself), or null for a bucket made by hand.
     "ALTER TABLE buckets ADD COLUMN vault TEXT",
@@ -107,7 +107,7 @@ export function bucketJson(row: BucketRow, origin: string, canEdit: boolean) {
     description: row.description,
     visibility: row.visibility,
     owner_email: row.owner_email,
-    // Who wrote it: the owner, unless an administrator named someone else. The owner is still who may edit.
+    // Who wrote it: the owner, unless someone else was named. The owner is still who may edit.
     author_email: row.author_email,
     // The git vault that sends this bucket, shown to the team only. Null for a bucket made by hand, and for anyone else.
     vault: row.vault,

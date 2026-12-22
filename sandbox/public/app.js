@@ -742,7 +742,7 @@ function uploader(bucket, onDone) {
 async function formView(slug) {
   if (!me.can.create) return needsRole(slug ? "Edit bucket" : "New bucket", "Creating and editing buckets needs writeAll in Chancela, or being an administrator there.");
   const [bucket, catalog] = await Promise.all([slug ? api("GET", `/buckets/${encodeURIComponent(slug)}`) : null, all("/tags", { sort: "name" })]);
-  if (bucket && !bucket.can_edit) return messageView("Edit bucket", "You can only edit your own buckets.");
+  if (bucket && !bucket.can_edit) return messageView("Edit bucket", "Editing buckets needs writeAll in Chancela, or being an administrator there.");
   document.title = `${bucket ? `Edit ${bucket.title}` : "New bucket"} · ${LABEL.name}`;
 
   const title = h("input", { type: "text", name: "title", required: true, maxlength: 200, value: bucket?.title ?? "", autocomplete: "off" });
@@ -820,11 +820,11 @@ async function formView(slug) {
           h("div", { class: "form-actions" }, h("button", { type: "button", class: "button small quiet", onclick: () => imagePicker.click() }, "Choose image"), imagePicker, removeImage)))),
     h("fieldset", null, h("legend", null, "Topics"),
       catalog.length === 0
-        ? h("p", { class: "meta" }, "The tag catalog is empty. ", me.can.manage_tags ? link("/tags", null, "Create tags") : "Ask an administrator to create some.")
+        ? h("p", { class: "meta" }, "The tag catalog is empty. ", me.can.manage_tags ? link("/tags", null, "Create tags") : "Ask someone with writeAll to create some.")
         : h("div", { class: "checks" }, catalog.map((tag) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "tag", value: tag.name, checked: bucket?.tags.includes(tag.name) }), `#${tag.name}`, privateMark(tag)))),
       catalog.some((tag) => tag.visibility === "private") && h("p", { class: "meta" }, "A private tag only shows up for the team, even on a public bucket.")),
     h("fieldset", null, h("legend", null, "Who can see"),
-      h("label", { class: "radio" }, h("input", { type: "radio", name: "visibility", value: "private", checked: visibility === "private" }), h("span", null, h("strong", null, "Private"), " Only you and the administrators.")),
+      h("label", { class: "radio" }, h("input", { type: "radio", name: "visibility", value: "private", checked: visibility === "private" }), h("span", null, h("strong", null, "Private"), " Only the team: whoever has readAll or writeAll, and the administrators.")),
       h("label", { class: "radio" }, h("input", { type: "radio", name: "visibility", value: "public", checked: visibility === "public" }), h("span", null, h("strong", null, "Public"), " Anyone, even without signing in."))),
     h("div", { class: "form-actions" }, save, link(bucket ? `/b/${encodeURIComponent(bucket.slug)}` : MINE, { class: "button quiet" }, "Cancel")),
   );
@@ -854,7 +854,7 @@ async function formView(slug) {
 // --------------------------------------------------------------------- tags
 
 async function tagsView() {
-  if (!me.can.manage_tags) return needsRole("Tags", "Only administrators maintain the tag catalog.");
+  if (!me.can.manage_tags) return needsRole("Tags", "Changing the tag catalog needs writeAll in Chancela, or being an administrator there.");
   const tags = await all("/tags", { sort: "name" });
   document.title = `Tags · ${LABEL.name}`;
   const input = h("input", { type: "text", name: "name", required: true, maxlength: 41, placeholder: "for example: technology", "aria-label": "Name of the new tag", autocomplete: "off" });

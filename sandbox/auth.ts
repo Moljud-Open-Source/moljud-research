@@ -25,7 +25,7 @@ export function cookie(request: Request, name: string): string | null {
   return null;
 }
 
-const unavailable = () => new ApiError(503, "auth_unavailable", "Sign-in is not available right now: Chancela did not answer or is not configured.");
+export const unavailable = () => new ApiError(503, "auth_unavailable", "Sign-in is not available right now: Chancela did not answer or is not configured.");
 
 export async function identify(ctx: Ctx, request: Request): Promise<Identity> {
   const authorization = request.headers.get("Authorization");
@@ -71,11 +71,11 @@ export function requireUser(ctx: Ctx, request: Request, identity: Identity): Use
 }
 
 // What each one gives here (the server decides; the panel only hides buttons):
-// - an administrator or the root of Chancela: everything, the tag catalog and naming other authors included;
-// - `writeAll`: create buckets and edit any of them, and all that `readAll` gives;
+// - an administrator or the root of Chancela, and `writeAll`: everything (buckets, the tag catalog, authors, vaults);
 // - `readAll`: see every bucket and every tag, the private ones included;
 // - nobody: public buckets only, and saving one's own searches when signed in.
-export const isAdmin = (user: User | null) => user?.access.admin === true;
+// There is no other level: https://github.com/Moljud-Open-Source/Moljud-Auth-Specs
+const isAdmin = (user: User | null) => user?.access.admin === true;
 export const canCreate = (user: User | null) => isAdmin(user) || user?.access.writeAll === true;
 export const canEdit = (user: User | null, _bucket: { owner_email: string }) => canCreate(user);
 /** Whether private buckets, private tags and vaults exist for this person. */

@@ -1,6 +1,6 @@
 # Moljud Research
 
-A web server that keeps **buckets** (folders with any files) classified by **topics** (tags from a catalog kept by administrators). It is the backend of Moljud's research area and institutional blog: the blog reads the API, and Moljud Research has its own panel for searching and editing.
+A web server that keeps **buckets** (folders with any files) classified by **topics** (tags from a catalog kept by the team). It is the backend of Moljud's research area and institutional blog: the blog reads the API, and Moljud Research has its own panel for searching and editing.
 
 Moljud Research does not know what a "post" is. A blog is just content kept in buckets; the blog builds its pages by finding buckets through the API.
 
@@ -32,14 +32,18 @@ Without Chancela's secrets Moljud Research runs and serves public reading; to si
 |---|---|
 | Not signed in, or signed in with neither prop | Read and search public buckets. Anyone signed in may also save their searches |
 | `readAll` | The above, and see every bucket and every tag, the private ones and the vaults included |
-| `writeAll` | The above, create buckets and edit any of them |
-| An administrator or the root of Chancela | Everything, and also add and remove tags from the catalog, say whether each one is public or private, and name an author other than themselves |
+| `writeAll` | Everything: the above, create buckets, edit any of them, name any author, link a bucket to a vault, and add, remove and make public or private the tags of the catalog |
+| An administrator or the root of Chancela | Everything, whatever the props say |
+
+There is no other level: nothing is only for administrators. The rule is the [Moljud Auth Standard](https://github.com/Moljud-Open-Source/Moljud-Auth-Specs).
+
+**What is public**, for anyone, without signing in: reading the buckets marked `public` (data, image and files), the public tags, `GET /me` (which says nobody is signed in), the pages of the panel and its static files. Everything else needs a permission, and nothing public can be written.
 
 `readAll` and `writeAll` are this app's two props in Chancela: Moljud Research defines them there by itself (it sends its schema the first time it asks Chancela about someone), and a Chancela administrator ticks them per user, under this app. Being an administrator or the root of Chancela is what makes someone an administrator here. "Who sees all" below means `readAll`, `writeAll` and administrators.
 
 Every listing and search is filtered on the server. A private bucket of someone else answers `404`, as if it did not exist.
 
-**Public and private tags.** A public tag shows up for anyone. A private tag exists only for the team: for anyone else it is not in the catalog, does not show on buckets (not even public ones), and a search for it finds nothing. Every tag is born public, unless the administrator creates it private.
+**Public and private tags.** A public tag shows up for anyone. A private tag exists only for the team: for anyone else it is not in the catalog, does not show on buckets (not even public ones), and a search for it finds nothing. Every tag is born public, unless it is created private.
 
 ## Panel
 
@@ -48,7 +52,7 @@ Every listing and search is filtered on the server. A private bucket of someone 
 | `/` | Home, in the style of a search engine. With `?q=`, `?tag=` and the other filters, it becomes the bucket search: it is the only screen that lists buckets. Filters by text, topics (every tag of the catalog the person may see), who may see, author ("My buckets") and dates |
 | `/b/:slug` | The bucket: data, tags and files. For whoever may edit, upload by drag and drop |
 | `/new`, `/b/:slug/edit` | Create, edit and remove a bucket, and choose the optional image that identifies it (the panel shrinks it before sending) |
-| `/tags` | Tag catalog (administrator): create, remove and make public or private |
+| `/tags` | Tag catalog (`writeAll`): create, remove and make public or private |
 | `/signin`, `/signout` | Sign in through Chancela and sign out |
 
 **Saved searches.** Whoever is signed in can give a name to a search (the current text and filters) with **Save this search**. Saved searches are in the **Saved searches** menu, in the top bar, and on the home page; each person sees only their own. A saved search keeps the filters, not the results: opening it searches again. Saving with a name already used replaces the old search.
@@ -85,9 +89,9 @@ The API does not answer CORS: the blog calls it from its own server. Images of p
 | `PUT /buckets/:id/files/*path` | Uploads the file (body = bytes, type in `Content-Type`). Up to 50 MB. Replaces it if it exists |
 | `DELETE /buckets/:id/files/*path` | Removes the file |
 | `GET /tags` | The catalog of tags the caller may see, each with `name`, `visibility` and `buckets` (the count of buckets visible to the caller); filters `q` and `visibility` |
-| `POST /tags/:name` | Adds the tag (administrators only). `visibility`: `public` (default) or `private`. If the tag exists, nothing changes |
-| `PATCH /tags/:name` | Changes the tag's `visibility` (administrators only) |
-| `DELETE /tags/:name` | Removes the tag (administrators only) and takes it off every bucket |
+| `POST /tags/:name` | Adds the tag (needs `writeAll`). `visibility`: `public` (default) or `private`. If the tag exists, nothing changes |
+| `PATCH /tags/:name` | Changes the tag's `visibility` (needs `writeAll`) |
+| `DELETE /tags/:name` | Removes the tag (needs `writeAll`) and takes it off every bucket |
 | `GET /searches` | The caller's saved searches (requires a credential). Each has `id`, `name`, `query` (the filters, ready for `GET /buckets?…`) and `url` (the search in the panel) |
 | `POST /searches` | Saves a search: `name` (required, up to 60) and the filters of `GET /buckets`, plus `sort` and `order`. With a name the person already used, it replaces that search (`200`); otherwise it creates one (`201`). Up to 50 per person |
 | `DELETE /searches/:id` | Removes a saved search |
@@ -117,7 +121,7 @@ The same in every listing.
 }
 ```
 
-- **`owner_email` and `author_email`.** The owner is who created the bucket and who may edit it. The author is only the name of who wrote the content: it is the owner, unless an administrator names someone else with `author`. Only administrators name an author other than themselves.
+- **`owner_email` and `author_email`.** The owner is who created the bucket and who may edit it. The author is only the name of who wrote the content: it is the owner, unless someone else is named with `author`.
 - **`created_at`** is the creation date: the upload's, or the one given in `created_at` (`2026-12-31` or full ISO).
 - **`image_sha256`** is the SHA-256 of the bucket's image, or `null` if it has no image.
 - **`vault`** is explained in [Vaults](#vaults). Only the team sees it: for anyone else it is `null`.
@@ -144,7 +148,7 @@ A **vault** is a git repository that keeps buckets in folders and sends them to 
 - `GET /buckets?vault=…&include=files&files_page_size=100`: every bucket of the vault with the `sha256` of each file, in a few calls.
 - The files' `sha256` and the bucket's `image_sha256`: what is the same as in the repository is not sent again.
 
-Whoever creates a bucket may mark it with a `vault`. On a bucket that already exists, only an administrator marks it (that is saying that repository may replace its files); the owner may unmark it with an empty `vault=`. A bucket made in the panel has `vault: null` and no vault touches it.
+Whoever creates a bucket may mark it with a `vault`. Marking a bucket that already exists says that repository may replace its files; an empty `vault=` unmarks it. A bucket made in the panel has `vault: null` and no vault touches it.
 
 ### Files served in their format
 
@@ -163,7 +167,7 @@ Since HTML uploaded by a user runs script, HTML, SVG and XML are served with `Co
 - **Video and audio** are delivered whole, with no support for jumping to a point of the file before it loads.
 - **Removing a bucket** deletes its files for good; there is no trash and no versions. The content leaves storage within a few minutes (40 files a minute).
 - **Public files** may stay up to 60 seconds in the browser's cache after they change or the bucket becomes private.
-- **With Chancela down**, only public reading works.
+- **With Chancela down**, only public reading works: the rest answers `503`.
 - There is no sharing of a private bucket with specific people, and no search inside the content of files.
 - The app uses R2 (it must be turned on in the Cloudflare account) and one of the account's five Cron Triggers.
 
